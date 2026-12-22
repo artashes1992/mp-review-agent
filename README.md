@@ -1,8 +1,12 @@
 # mp-review-agent
 
+[![CI](https://github.com/artashes1992/mp-review-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/artashes1992/mp-review-agent/actions/workflows/ci.yml)
+
 AI-агент для продавца на Wildberries и Ozon. Читает отзыв покупателя, сам открывает карточку товара и правила магазина, решает, нужен ли менеджер, и пишет ответ. До отправки ответ проходит проверку: в нём не должно быть обещаний денег, контактов и чисел, которых нет в данных.
 
 **Демо:** https://mp-review-agent.vercel.app · **Отчёт о проверке на 150 отзывах:** [eval/report.md](eval/report.md) · **API:** [/api/docs](https://mp-review-agent.vercel.app/api/docs) · [English below](#english)
+
+![Агент разбирает отзыв: вызовы инструментов, решение и черновик ответа; итоги проверки на 150 отзывах](docs/cover.jpg)
 
 ## Результаты на 150 настоящих отзывах
 

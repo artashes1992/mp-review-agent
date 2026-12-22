@@ -115,9 +115,13 @@ def print_digest(d: dict) -> None:
             f"Посадка: в размер {pct['ok']}%, маломерит {pct['smaller']}%, большемерит {pct['bigger']}% "
             f"(отметок в загруженных отзывах: {fit['marked']})"
         )
-    median = f", медиана {ans['median_hours']} ч" if ans["median_hours"] is not None else ""
+    speed = (
+        f"; в течение суток — {ans['within_day']} из {ans['window']} последних отзывов с текстом"
+        if ans["window"]
+        else ""
+    )
     print(
-        f"Ответы продавца: {ans['answered']} из {ans['of']}{median}; "
+        f"Ответы продавца: {ans['answered']} из {ans['of']}{speed}; "
         f"без ответа на 1–3★: {ans['unanswered_negative']}"
     )
     if lab["error"]:

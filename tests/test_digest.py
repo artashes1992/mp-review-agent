@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 from test_agent import FakeLlm, turn
 
 from mp_review_agent import digest
@@ -90,7 +92,14 @@ def test_stats_without_model():
     assert d["fit"]["colors"] == [
         {"nm": OTHER, "color": "зелёный", "kind": "bigger", "count": 3, "of": 6, "share": 50}
     ]
-    assert d["answers"] == {"answered": 10, "of": 12, "median_hours": 12.0, "unanswered_negative": 2}
+    assert d["answers"] == {
+        "answered": 10,
+        "of": 12,
+        "within_day": 9,
+        "window": 11,
+        "window_from": "2026-11-18",
+        "unanswered_negative": 2,
+    }
     assert d["labels"]["error"] == "модель не настроена" and d["topics"] == []
     assert any("25% покупателей отметили «маломерит»" in h and "размер M" in h for h in d["hints"])
     assert any(h.startswith("Артикул 200 («зелёный»): «большемерит» — 3 из 6") for h in d["hints"])
@@ -163,3 +172,34 @@ def test_plural():
         "отзыва",
         "отзывов",
     ]
+
+
+def test_answer_speed_counts_the_newest_reviews():
+    now = datetime(2026, 12, 1, 12, tzinfo=UTC)
+
+    def r(day, answer_hours=None, text="ок"):
+        posted = datetime(2026, 11, day, 10, tzinfo=UTC) if isinstance(day, int) else day
+        answer = posted + timedelta(hours=answer_hours) if answer_hours is not None else None
+        return {
+            "answered": answer is not None,
+            "date": posted.isoformat().replace("+00:00", "Z"),
+            "answer_date": answer.isoformat().replace("+00:00", "Z") if answer else "",
+            "rating": 5,
+            "text": text,
+        }
+
+    fresh = r(datetime(2026, 12, 1, 2, tzinfo=UTC))  # posted 10 hours ago, too fresh to judge
+    broken = r(29) | {"answered": True, "answer_date": "0001-01-01T00:00:00Z"}
+    no_text = r(28, 500, text="")
+    fast = [r(d, 6) for d in range(27, 19, -1)]  # 8 answered within a day
+    late = [r(d, 30) for d in range(19, 13, -1)]  # 6 answered the next day or later
+    silent = [r(d) for d in range(13, 7, -1)]  # 6 without an answer
+    # old reviews answered in bulk years later lie beyond the window of the newest 30 with text
+    old = [r(datetime(2019, 5, 1, tzinfo=UTC) - timedelta(days=i), 60000) for i in range(40)]
+    a = digest.answer_stats([fresh, broken, no_text, *fast, *late, *silent, *old], now=now)
+    assert (a["within_day"], a["window"], a["window_from"]) == (8, 30, "2019-04-22")
+    assert a["answered"] == 1 + 1 + 8 + 6 + 40 and a["unanswered_negative"] == 0
+    [hint] = digest.hints(digest.fit_stats({}, []), a, [], 0)
+    assert hint.startswith(
+        "В течение суток продавец ответил на 8 из 30 последних отзывов с текстом (с 22.04.2019)."
+    )

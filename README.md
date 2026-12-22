@@ -86,7 +86,7 @@ AI-агент для продавца на Wildberries и Ozon. Читает о�
 Код считает по данным WB:
 - рейтинг и распределение оценок;
 - посадку по отметкам покупателей («в размер», «маломерит», «большемерит»): какие размеры отмечают чаще и у какого цвета (артикула) карточки посадка отличается от остальных;
-- долю отзывов с ответом продавца, медиану времени ответа и отзывы на 1–3★ без ответа.
+- долю отзывов с ответом продавца, отзывы на 1–3★ без ответа и сколько из 30 последних отзывов с текстом получили ответ в течение суток. Медиану по всем ответам код не считает: старые отзывы продавцы нередко закрывают пачкой через месяцы и годы, и такая медиана не показала бы, как продавец отвечает сейчас.
 
 Модель делает одно: одним вызовом `submit_labels` размечает 60 последних отзывов с текстом по тем же 10 темам, что и агент. Счёт жалоб и похвал по темам, цитаты покупателей и подсказки код строит из этой разметки. Пример подсказки: о размере пишут в N из 60 отзывов, чаще всего про грудь. По каждому отзыву на 1–3★ можно получить черновик ответа. Агент пишет его по настоящей карточке товара, и ответ проходит ту же проверку.
 
@@ -140,7 +140,7 @@ Live run on 150 real reviews from the open RuReviews dataset, labelled one by on
 - replies that broke a check rule: 0 of 150;
 - median 11.2 s per review (95th percentile 28.3 s), 2952 input and 196 output tokens on average.
 
-The demo page also builds a digest of any Wildberries product from public data, no seller key: the browser loads the card and the reviews from WB's open hosts, code counts the rating, fit marks (including a color whose fit differs from the rest), seller answer rate and median answer time, and one model call labels the 60 newest reviews with the same 10 topics. Topic counts, buyer quotes and hints are built in code from those labels. Label accuracy on WB reviews has not been measured separately.
+The demo page also builds a digest of any Wildberries product from public data, no seller key: the browser loads the card and the reviews from WB's open hosts, code counts the rating, fit marks (including a color whose fit differs from the rest), seller answer rate and how many of the 30 newest reviews got an answer within a day, and one model call labels the 60 newest reviews with the same 10 topics. Topic counts, buyer quotes and hints are built in code from those labels. Label accuracy on WB reviews has not been measured separately.
 
 WB (feedbacks API) and Ozon (review API) clients are written from the official docs and tested on mocks; they have not been run against a real seller account. Sync is a dry run unless `MP_PUBLISH=1`.
 

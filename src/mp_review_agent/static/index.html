@@ -374,11 +374,11 @@ function renderDigest(d) {
   const pct = fit.percent;
   const fitText = pct ? `${pct.ok}% в размер` : "—";
   const fitSub = pct ? `маломерит ${pct.smaller}% · большемерит ${pct.bigger}%` : "нет отметок";
-  const median = a.median_hours == null ? "" : a.median_hours >= 48 ? `, медиана ${num(a.median_hours / 24)} дн.` : `, медиана ${num(a.median_hours)} ч`;
+  const speed = a.window ? ` · в течение суток — ${a.within_day} из ${a.window} последних` : "";
   out.append(el("div", { class: "stats" },
     stat(d.rating.wb_rating ? `${d.rating.wb_rating} ★` : "—", "рейтинг на WB · " + dist),
     stat(fitText, "посадка по отметкам покупателей · " + fitSub),
-    stat(`${a.answered} из ${a.of}`, "отзывов с ответом продавца" + median),
+    stat(`${a.answered} из ${a.of}`, "отзывов с ответом продавца" + speed),
     stat(String(a.unanswered_negative), "отзывов на 1–3★ без ответа")));
 
   if (d.hints.length) {

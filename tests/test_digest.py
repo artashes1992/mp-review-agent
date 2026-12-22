@@ -203,3 +203,20 @@ def test_answer_speed_counts_the_newest_reviews():
     assert hint.startswith(
         "В течение суток продавец ответил на 8 из 30 последних отзывов с текстом (с 22.04.2019)."
     )
+
+
+def test_size_hint_without_a_body_part():
+    size = {
+        "topic": "size",
+        "name": "Размер и посадка",
+        "complaints": 4,
+        "praise": 0,
+        "quotes": [],
+        "parts": [],
+    }
+    answers = {"unanswered_negative": 0, "window": 0, "within_day": 0, "window_from": None}
+    [hint] = digest.hints(digest.fit_stats({}, []), answers, [size], 10)
+    assert hint == (
+        "О размере и посадке пишут в 4 из 10 последних отзывов с текстом. Мерки изделия стоит показать "
+        "в карточке, а на такие отзывы агент отвечает по таблице размеров."
+    )

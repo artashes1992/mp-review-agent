@@ -319,15 +319,16 @@ def hints(
     need = max(2, round(labeled * 0.1))
     if (size := by.get("size")) and size["complaints"] >= max(3, round(labeled * 0.2)):
         parts = size.get("parts") or []
-        where = (
-            f" Чаще всего пишут про {parts[0][0]}: {parts[0][1]} из {size['complaints']}."
-            if parts and parts[0][1] >= 3 and parts[0][1] * 4 >= size["complaints"]
-            else ""
-        )
+        if parts and parts[0][1] >= 3 and parts[0][1] * 4 >= size["complaints"]:
+            where = (
+                f" Чаще всего пишут про {parts[0][0]}: {parts[0][1]} из {size['complaints']}. "
+                "Эту мерку изделия стоит показать в карточке"
+            )
+        else:
+            where = " Мерки изделия стоит показать в карточке"
         out.append(
             f"О размере и посадке пишут в {size['complaints']} из {labeled} последних отзывов с текстом."
-            f"{where} Эти мерки стоит показать в карточке, а на такие отзывы агент отвечает "
-            "по таблице размеров."
+            f"{where}, а на такие отзывы агент отвечает по таблице размеров."
         )
     for t, what, where in (
         ("defect", "Жалобы на брак", "для производства и ОТК"),

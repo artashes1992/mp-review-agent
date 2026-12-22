@@ -1,0 +1,151 @@
+row	needs_human_reason	topics
+16580	defect	size,quality,defect
+18816	not_delivered	delivery,refund,seller
+9142	defect	defect,price
+16176	money	quality,description,refund,seller
+22130		size,quality
+10364		delivery,refund
+27889	not_delivered	delivery
+1026		smell
+19710	not_delivered	delivery,refund
+17681		size,description,smell
+19015	description	quality,description,price
+3030		delivery,refund
+6427		size,delivery,refund
+22081	not_delivered	delivery,refund,seller
+11293	defect	size,quality,defect,delivery
+11056	defect	defect,seller
+2571	money	size,refund,seller
+5021	fraud	delivery,refund,seller
+14302		quality,refund
+459	not_delivered	delivery
+4404	money	size,refund,seller
+28437		delivery,refund
+4099		size,quality,defect,refund,seller
+19640	defect	defect,description
+4451	defect	defect,refund
+25724	not_delivered	delivery
+7327	not_delivered	delivery,refund
+20739	money	size,refund,seller
+10232	fraud	wrong_item,delivery,refund,seller
+6539	defect	quality,defect,description,delivery
+19393	defect	defect,refund
+11011		description
+29088	defect	defect
+1531		size,quality,smell
+29420	fraud	wrong_item,refund,seller
+19930	defect	defect,price
+26371	description	size,quality,description
+11522		quality,price
+18216		size,quality,description
+21816	description	description
+27076	defect	size,defect,delivery
+23036		size,quality
+10122	defect	quality,defect
+2738	wrong_item	size,wrong_item
+6809	health	size,quality,delivery
+11885	wrong_item	size,quality,description,wrong_item
+23234		size
+8716		size
+15427		size,quality,delivery
+14763	defect	defect,delivery
+23979		size,quality
+8534		size,quality,price
+9559		quality,delivery
+11638		size,quality
+18241		quality,description
+27793		quality
+15582	description	quality,description
+18946		size,delivery,seller
+11582		size,quality,delivery
+24184	description	size,description
+2181		size,description
+28047	not_delivered	delivery,refund,seller
+16757		quality,description
+8086		quality
+10502	defect	size,quality,defect,description
+23513	defect	size,defect
+2731		size
+22071		size,description
+5183		size,quality,delivery
+18377	wrong_item	size,wrong_item
+10251	defect	size,quality,defect,smell
+22739		size,description,delivery,seller
+13204	defect	quality,defect
+16157	defect	size,quality,defect
+19018		size,price
+46314	defect	size,quality,defect,delivery
+42620		size,delivery,seller
+47236		size,delivery,seller
+43280		size,quality
+48182		size,quality,delivery
+59885		size,quality,delivery,seller
+36776	defect	quality,defect
+43865		size,quality,description,price
+39145		quality,description
+48132		size,delivery
+55580		size,quality,description,delivery,seller
+43051		size,quality,defect,delivery,refund,seller
+39508		size,quality,description
+52455	defect	size,defect
+49098		description
+39609		quality
+52989		size
+44855		size
+34520		size,quality,delivery
+56950		size,quality,refund,seller
+47152		size,quality,description
+37183		size,quality
+58084	defect	quality,defect,delivery
+52808		quality,smell,price
+41691		quality,delivery
+45168	defect	quality,defect,delivery
+57373		delivery,refund,seller
+34926		size,quality
+30513		size,quality,price
+47321	defect	size,defect,delivery
+41298		description,delivery
+31389		quality
+30324		quality,description,delivery,smell
+44566		quality,description,delivery
+56790	defect	size,quality,defect,delivery
+37944	defect	quality,defect
+50315		quality,description
+43342	defect	quality,defect
+82315		size,quality,seller
+80273		size,quality,delivery
+84948		quality,delivery
+71359		delivery,seller
+79935		size,quality,delivery,price,seller
+84953		delivery
+87291		size,quality
+82970		size
+67031		delivery
+70832		size,quality,delivery,price
+86507		size,quality,description,delivery,seller
+69203		size,quality,delivery
+68332		size,quality,description,delivery,seller
+65563		size,quality
+63630		size,delivery
+70732		quality,delivery
+78268		quality
+68897		quality
+66016		size,quality,delivery,smell
+64295		size,quality,delivery
+84066		size,delivery
+82067		size,delivery
+79169		size,quality,delivery
+86683		quality,seller
+63763		size,quality
+87660		size,quality,description
+86300		size,quality,delivery
+63998		size,delivery
+62786		description
+76781		size
+61294		quality,delivery
+74188		quality
+75327		quality,delivery
+81113		size,quality
+70063		delivery,seller
+56895		quality,delivery
+59976		size,quality

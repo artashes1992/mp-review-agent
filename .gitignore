@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+.vercel/
+.env
+.env.*
+!.env.example
+/data/
+/eval/runs/
+
+# working notes, not part of the project
+/TASK.md
+/STATUS.md

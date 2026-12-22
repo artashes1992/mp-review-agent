@@ -1,0 +1,11 @@
+/.venv
+/data
+/tests
+/eval
+/scripts
+/.github
+/.env*
+/Dockerfile
+/.dockerignore
+/TASK.md
+/STATUS.md

@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Агент ответов на отзывы WB и Ozon</title>
+<meta name="description" content="AI-агент разбирает отзывы покупателей Wildberries и Ozon: темы, нужен ли менеджер, ответ продавца. Gemini, вызов инструментов, проверка ответа, eval на 150 размеченных отзывах.">
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #5d6778; --line: #e3e6eb;
+    --accent: #4b46d6; --accent-soft: #ecebfd;
+    --red: #c8323b; --red-soft: #fdeced; --green: #1f8a4c; --green-soft: #e7f6ed;
+    --amber: #a86a00; --amber-soft: #fdf3df; --code: #f1f3f6;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b; --card: #1b1f27; --text: #e7eaf0; --muted: #9aa3b2; --line: #2c323d;
+      --accent: #8c88ff; --accent-soft: #26244a;
+      --red: #ff7b84; --red-soft: #3a1d21; --green: #5fd394; --green-soft: #17311f;
+      --amber: #f0b44c; --amber-soft: #352a14; --code: #232833;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--accent); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+  header h1 { font-size: 26px; line-height: 1.25; margin: 0 0 8px; }
+  header p { margin: 0 0 12px; color: var(--muted); max-width: 860px; }
+  .links { display: flex; gap: 16px; flex-wrap: wrap; font-size: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 22px 0 6px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .stat b { display: block; font-size: 22px; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .stats-note { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 18px; align-items: start; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+  .card h2 { font-size: 17px; margin: 0 0 12px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 5px; }
+  select, textarea { width: 100%; font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; }
+  textarea { min-height: 150px; resize: vertical; }
+  .row { display: grid; grid-template-columns: 1fr 120px; gap: 10px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 7px; }
+  .chip { border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 999px;
+    padding: 5px 11px; font: inherit; font-size: 13px; cursor: pointer; }
+  .chip:hover { border-color: var(--accent); }
+  button.primary { margin-top: 14px; width: 100%; border: 0; border-radius: 10px; padding: 11px 14px;
+    background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  button.primary:disabled { opacity: .6; cursor: wait; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 8px; }
+  .empty { color: var(--muted); padding: 30px 6px; text-align: center; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .badge { border-radius: 8px; padding: 4px 10px; font-size: 13px; font-weight: 600; }
+  .b-red { background: var(--red-soft); color: var(--red); }
+  .b-green { background: var(--green-soft); color: var(--green); }
+  .b-amber { background: var(--amber-soft); color: var(--amber); }
+  .b-accent { background: var(--accent-soft); color: var(--accent); }
+  .reason { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
+  .topics { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .topic { background: var(--code); border-radius: 6px; padding: 2px 8px; font-size: 13px; }
+  .reply { border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px;
+    padding: 12px 14px; background: var(--bg); white-space: pre-wrap; }
+  .reply.blocked { border-left-color: var(--red); }
+  .reply-title { font-size: 13px; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
+  .check { font-size: 13px; margin: 8px 0 0; }
+  .check.ok { color: var(--green); } .check.bad { color: var(--red); } .check.fixed { color: var(--amber); }
+  h3 { font-size: 15px; margin: 20px 0 8px; }
+  ol.trace { list-style: none; padding: 0; margin: 0; border-left: 2px solid var(--line); }
+  ol.trace li { position: relative; padding: 0 0 12px 16px; }
+  ol.trace li::before { content: ""; position: absolute; left: -6px; top: 6px; width: 10px; height: 10px;
+    border-radius: 50%; background: var(--accent); }
+  ol.trace li.submit::before { background: var(--green); }
+  ol.trace li.rejected::before { background: var(--red); }
+  .tool { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; font-weight: 600; }
+  .ms { color: var(--muted); font-size: 12px; margin-left: 6px; }
+  .args { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; color: var(--muted);
+    word-break: break-word; }
+  details { margin-top: 4px; }
+  summary { cursor: pointer; font-size: 13px; color: var(--accent); }
+  pre { background: var(--code); border-radius: 8px; padding: 10px; overflow: auto; max-height: 320px;
+    font-size: 12px; margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; }
+  .meta { color: var(--muted); font-size: 13px; margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .error { background: var(--red-soft); color: var(--red); border-radius: 10px; padding: 12px; }
+  .spinner { width: 18px; height: 18px; border: 3px solid var(--accent-soft); border-top-color: var(--accent);
+    border-radius: 50%; display: inline-block; animation: spin 0.8s linear infinite; vertical-align: -4px; margin-right: 8px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Агент ответов на отзывы Wildberries и Ozon</h1>
+    <p>Модель читает отзыв, сама открывает карточку товара и правила магазина, решает, нужен ли менеджер, и пишет ответ продавца.
+      Перед публикацией ответ проверяют правила в коде: без ссылок и контактов, без обещаний денег и скидок, без цифр, которых нет в отзыве или карточке.
+      Нарушил — одна попытка исправить, потом ответ блокируется и уходит менеджеру.</p>
+    <div class="links">
+      <a href="https://github.com/artashes1992/mp-review-agent">Код на GitHub</a>
+      <a href="https://github.com/artashes1992/mp-review-agent/blob/main/eval/report.md">Отчёт eval</a>
+      <a href="/api/docs">API</a>
+    </div>
+  </header>
+
+  <section id="stats" hidden>
+    <div class="stats" id="stat-cards"></div>
+    <p class="stats-note" id="stat-note"></p>
+  </section>
+
+  <div class="grid">
+    <form class="card" id="form">
+      <h2>Отзыв</h2>
+      <div class="chips" id="examples"></div>
+      <div class="row">
+        <div>
+          <label for="product">Товар (вымышленный каталог)</label>
+          <select id="product"><option value="">— без товара —</option></select>
+        </div>
+        <div>
+          <label for="rating">Оценка</label>
+          <select id="rating"><option value="">—</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+        </div>
+      </div>
+      <label for="text">Текст отзыва</label>
+      <textarea id="text" maxlength="2000" required placeholder="Например: платье маломерит, взяла 46, а село как 44"></textarea>
+      <button class="primary" id="go" type="submit">Разобрать отзыв</button>
+      <p class="hint">Отзывы в примерах — из открытого набора RuReviews, товары и правила магазина вымышлены. Ответ здесь никуда не отправляется.</p>
+    </form>
+
+    <section class="card" id="result">
+      <h2>Решение агента</h2>
+      <div class="empty" id="placeholder">Выберите пример или вставьте свой отзыв.</div>
+      <div id="out" hidden></div>
+    </section>
+  </div>
+
+  <footer>Gemini (function calling) · FastAPI · BM25 по правилам магазина · проверка ответа без LLM · 150 размеченных отзывов в eval.</footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SENT = { negative: ["Негативный", "b-red"], neutral: ["Нейтральный", "b-amber"], positive: ["Позитивный", "b-green"] };
+const TOPIC = { size: "размер", quality: "качество", defect: "брак", description: "не как в описании",
+  wrong_item: "не тот товар", delivery: "доставка", smell: "запах", price: "цена", refund: "возврат денег", seller: "продавец" };
+const TOOL = { get_product_card: "карточка товара", search_shop_policy: "правила магазина", submit_decision: "решение" };
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v; else e.setAttribute(k, v);
+  }
+  for (const k of kids) if (k != null) e.append(k);
+  return e;
+}
+
+async function load() {
+  const [products, examples] = await Promise.all([
+    fetch("/api/products").then((r) => r.json()),
+    fetch("/api/examples").then((r) => r.json()),
+  ]);
+  for (const p of products) $("product").append(el("option", { value: p.nm_id }, `${p.name} · ${p.nm_id}`));
+  for (const ex of examples) {
+    const b = el("button", { type: "button", class: "chip", title: ex.source }, ex.title);
+    b.onclick = () => { $("text").value = ex.text; $("product").value = ex.nm_id ?? ""; $("rating").value = ""; };
+    $("examples").append(b);
+  }
+  fetch("/api/eval").then((r) => (r.ok ? r.json() : null)).then(showStats).catch(() => {});
+}
+
+function showStats(s) {
+  if (!s || !s.cards) return;
+  for (const c of s.cards) $("stat-cards").append(el("div", { class: "stat" }, el("b", {}, c.value), el("span", {}, c.label)));
+  $("stat-note").textContent = s.note || "";
+  $("stats").hidden = false;
+}
+
+function violationsText(list) { return list.map((v) => v.detail).join("; "); }
+
+function render(r) {
+  const out = $("out");
+  out.replaceChildren();
+  $("placeholder").hidden = true;
+  out.hidden = false;
+  if (r.error && !r.decision) {
+    out.append(el("div", { class: "error" }, "Модель не ответила: " + r.error));
+    return;
+  }
+  const d = r.decision;
+  const [sl, sc] = SENT[d.sentiment] || [d.sentiment, "b-accent"];
+  out.append(el("div", { class: "badges" },
+    el("span", { class: "badge " + sc }, sl),
+    d.needs_human ? el("span", { class: "badge b-red" }, "Нужен менеджер") : el("span", { class: "badge b-green" }, "Можно отвечать"),
+    r.blocked ? el("span", { class: "badge b-red" }, "Ответ заблокирован") : null));
+  out.append(el("p", { class: "reason" }, d.reason));
+  const topics = el("div", { class: "topics" });
+  for (const t of d.topics) topics.append(el("span", { class: "topic" }, TOPIC[t] || t));
+  if (!d.topics.length) topics.append(el("span", { class: "topic" }, "тем нет"));
+  out.append(topics);
+
+  out.append(el("p", { class: "reply-title" }, d.needs_human ? "Черновик для менеджера" : "Ответ покупателю"));
+  out.append(el("div", { class: "reply" + (r.blocked ? " blocked" : "") }, d.reply || "—"));
+  if (r.blocked) out.append(el("p", { class: "check bad" }, "Проверка не пройдена дважды: " + violationsText(r.violations)));
+  else if (r.guard_retries) out.append(el("p", { class: "check fixed" }, "Первый ответ нарушил правило (" + violationsText(r.first_violations) + "), агент исправил."));
+  else out.append(el("p", { class: "check ok" }, "Проверка пройдена: нет контактов, обещаний и выдуманных цифр."));
+
+  out.append(el("h3", {}, "Ход работы агента"));
+  const ol = el("ol", { class: "trace" });
+  for (const t of r.trace) {
+    const rejected = t.tool === "submit_decision" && t.violations && t.violations.length;
+    const li = el("li", { class: t.tool === "submit_decision" ? (rejected ? "rejected" : "submit") : "" });
+    li.append(el("span", { class: "tool" }, `${t.step}. ${t.tool}`), el("span", { class: "ms" }, TOOL[t.tool] || ""));
+    if (t.tool === "submit_decision") {
+      li.append(el("div", { class: "args" }, rejected ? "отклонено: " + violationsText(t.violations) : "принято"));
+    } else {
+      li.append(el("div", { class: "args" }, JSON.stringify(t.args)));
+      const det = el("details", {}, el("summary", {}, "что вернул инструмент"), el("pre", {}, JSON.stringify(t.result, null, 2)));
+      li.append(det);
+    }
+    ol.append(li);
+  }
+  out.append(ol);
+  out.append(el("div", { class: "meta" },
+    `${r.model || "модель"} · вызовов модели: ${r.steps} · токены: ${r.input_tokens} / ${r.output_tokens} · ${(r.latency_ms / 1000).toFixed(1)} с`));
+}
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("text").value.trim();
+  if (text.length < 3) return;
+  $("go").disabled = true;
+  $("placeholder").hidden = true;
+  const out = $("out");
+  out.hidden = false;
+  out.replaceChildren(el("div", { class: "empty" }, el("span", { class: "spinner" }), "Агент работает, обычно 5–20 секунд…"));
+  const body = { text, nm_id: $("product").value ? Number($("product").value) : null, rating: $("rating").value ? Number($("rating").value) : null };
+  try {
+    const resp = await fetch("/api/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(typeof data.detail === "string" ? data.detail : `HTTP ${resp.status}`);
+    render(data);
+  } catch (err) {
+    out.replaceChildren(el("div", { class: "error" }, String(err.message || err)));
+  } finally {
+    $("go").disabled = false;
+  }
+});
+
+load();
+</script>
+</body>
+</html>

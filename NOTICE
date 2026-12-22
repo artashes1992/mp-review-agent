@@ -1,0 +1,11 @@
+mp-review-agent
+Copyright (c) 2026 Artashes Muradyan. MIT License, see LICENSE.
+
+Review texts in eval/cases.jsonl, eval/results.jsonl and src/mp_review_agent/data/examples.json come from
+RuReviews (https://github.com/sismetanin/rureviews), licensed under the Apache License, Version 2.0:
+S. Smetanin and M. Komarov, "Sentiment Analysis of Product Reviews in Russian using Convolutional Neural
+Networks", 2019 IEEE 21st Conference on Business Informatics (CBI).
+Only whitespace in the texts was collapsed. The labels (topics, sentiment, needs-a-manager flag and reason)
+were added for this project.
+
+The shop, its product catalog and its policy in src/mp_review_agent/data are fictional.

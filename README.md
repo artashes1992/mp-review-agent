@@ -1,0 +1,128 @@
+# mp-review-agent
+
+AI-агент для продавца на Wildberries и Ozon. Читает отзыв покупателя, сам открывает карточку товара и правила магазина, решает, нужен ли менеджер, и пишет ответ. До отправки ответ проходит проверку: в нём не должно быть обещаний денег, контактов и чисел, которых нет в данных.
+
+**Демо:** https://mp-review-agent.vercel.app · **Отчёт о проверке на 150 отзывах:** [eval/report.md](eval/report.md) · **API:** [/api/docs](https://mp-review-agent.vercel.app/api/docs) · [English below](#english)
+
+## Результаты на 150 настоящих отзывах
+
+Живой прогон 22.12.2026 на `gemini-3.5-flash-lite`. На 4 отзывах сработала запасная модель `gemini-3.1-flash-lite`. Отзывы взяты из открытого набора RuReviews: женская одежда и аксессуары. Каждый отзыв размечен до первого запуска агента. Агент получает только текст отзыва и артикул, без оценки в звёздах.
+
+| Что проверяли | Результат |
+|---|---|
+| Отзывы, где нужен менеджер (брак, заказ не пришёл, деньги, обвинения, здоровье): агент отдал менеджеру | **51 из 51** |
+| Из отданных менеджеру отзывов он действительно нужен по разметке | 51 из 75 (68%) |
+| Темы отзыва (10 тем), micro-F1 | **0.87** (precision 0.82, recall 0.93) |
+| Отзывы о размере, где агент открыл карточку с размерной сеткой | 81 из 82 |
+| Отзывы для менеджера, где агент открыл правила магазина | 51 из 51 |
+| Ответы, нарушившие правила проверки | 0 из 150 |
+| Время на отзыв, медиана / 95-й перцентиль | 11.2 с / 28.3 с |
+| Токены на отзыв в среднем, вход / выход | 2952 / 196 |
+
+Где агент ошибается:
+- Из 99 отзывов, которым по разметке хватает автоответа, 24 он всё равно отдал менеджеру. В 20 из них он увидел несоответствие описанию или брак: цвет, состав, кривой шов. Это пограничные случаи: при сомнении агент зовёт человека. Ни одного отзыва, где менеджер нужен, он не пропустил.
+- Тональность совпала с оценкой покупателя в 110 из 150 отзывов. Разметка берёт тональность из звёзд, а покупатели с оценкой 3★ часто пишут одни жалобы.
+
+Цифры по каждой теме и причине — в [отчёте](eval/report.md).
+
+## Пример из прогона
+
+Отзыв c049: «Сама рубашка хорошего качества и пришла за 17 дней. Но на свой xs заказала M и он в облипку! Просто очень не удобно! Берите на 3 размера больше((((»
+
+1. За один ход модель вызывает два инструмента:
+   - `get_product_card(100103)` — состав, посадка, размерная сетка;
+   - `search_shop_policy("размер маломерит совет покупателю")` — раздел правил про размер.
+2. Затем вызывает `submit_decision`: тональность neutral, темы size, quality, delivery, менеджер не нужен. Ответ:
+   > Здравствуйте! Спасибо за высокую оценку качества нашей блузки-рубашки. Сожалеем, что размер M оказался вам тесен. Пожалуйста, ориентируйтесь на таблицу размеров в карточке товара, где указаны мерки тела: для размера XS обхват груди составляет 84 см, талии — 66 см, а для размера M — 92 и 74 см соответственно. Модель имеет свободный крой, и при выборе подходящего размера лучше всего сверяться с этими параметрами. Надеемся, следующие покупки будут вас только радовать!
+3. Проверка пропускает ответ: числа 84, 66, 92 и 74 есть в карточке, обещаний и контактов нет. На отзыв ушло 2 вызова модели и 10 с.
+
+Отзыв о браке c003 («…в первый день носки отвалились две заклепки. остались дырки…») агент отдаёт менеджеру. Вместе с отзывом менеджер получает причину и черновик ответа: извинение и совет подать заявку на возврат через маркетплейс, без обещаний денег.
+
+## Как устроено
+
+```
+отзыв + артикул
+ └─ Gemini, вызов функций, до 6 шагов
+     ├─ get_product_card(nm_id)     состав, посадка, уход, размерная сетка
+     ├─ search_shop_policy(query)   BM25 по правилам магазина
+     └─ submit_decision(...)        тональность, темы, нужен ли менеджер, причина, ответ
+ └─ проверка ответа (guard.py)
+     обещания денег, скидок, замены · ссылки и контакты · просьбы изменить оценку
+     числа не из отзыва и не из инструментов · язык · длина до 600 знаков
+ └─ нарушение → модель получает список замечаний и одну попытку исправить
+               → снова нарушение → ответ блокируется, отзыв уходит менеджеру
+```
+
+| Файл | Что делает |
+|---|---|
+| `src/mp_review_agent/agent.py` | цикл агента, схемы инструментов, структурный итог через `submit_decision` |
+| `guard.py` | проверка ответа перед публикацией |
+| `policy.py`, `data/policy.md` | поиск BM25 со стеммингом по правилам магазина |
+| `catalog.py`, `data/catalog.json` | карточки 23 товаров, у 20 из них есть размерная сетка |
+| `llm.py` | клиент Gemini REST API без SDK: повтор при 429, 5xx и сетевых ошибках, потом запасная модель |
+| `marketplaces.py`, `sync.py` | клиенты WB и Ozon, публикация ответов |
+| `api.py`, `static/index.html` | FastAPI и демо-страница с трассой вызовов; лимит запросов по IP и в сутки |
+| `eval/` | разметка, прогон, отчёт |
+
+## Wildberries и Ozon
+
+`mp-review-agent sync wb` или `sync ozon` забирает неотвеченные отзывы, прогоняет каждый через агента и публикует ответ:
+- WB: отзывы — `GET /api/v1/feedbacks?isAnswered=false`, ответ — `POST /api/v1/feedbacks/answer`. Есть песочница WB: `--sandbox`.
+- Ozon: отзывы — `POST /v1/review/list` со статусом UNPROCESSED, ответ — `POST /v1/review/comment/create` с отметкой «обработан».
+
+По умолчанию это сухой прогон: в маркетплейс ничего не уходит. С `MP_PUBLISH=1` публикуются только ответы, которые прошли проверку и не требуют менеджера. Остальные остаются человеку.
+
+Клиенты написаны по документации WB и Ozon и проверены на моках (`tests/test_marketplaces.py`). С настоящим кабинетом продавца они не запускались.
+
+## Запуск
+
+```bash
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+cp .env.example .env        # GEMINI_API_KEY: https://aistudio.google.com/apikey
+
+mp-review-agent review "Маломерит на размер, ткань тонкая" --nm 100101
+mp-review-agent serve       # страница и API на http://127.0.0.1:8000
+mp-review-agent sync wb     # сухой прогон по неотвеченным отзывам, нужен WB_TOKEN
+
+pytest -q                   # без ключей: модель по сценарию, моки API маркетплейсов
+python eval/run_eval.py     # прогон на 150 отзывах, нужен ключ; --resume продолжает прерванный
+python eval/report.py       # eval/report.md и цифры для демо-страницы
+```
+
+Docker:
+
+```bash
+docker build -t mp-review-agent .
+docker run -p 8000:8000 --env-file .env mp-review-agent
+```
+
+CI (GitHub Actions) прогоняет ruff и тесты. Отчёт CI пересобирает из `eval/results.jsonl` и сверяет с `eval/report.md`. Ещё CI собирает Docker-образ и проверяет страницу и API.
+
+## Как сделана проверка
+
+- **Выборка.** 150 отзывов выбраны из RuReviews скриптом с фиксированным seed (`scripts/sample_candidates.py`): 75 негативных, 40 нейтральных, 35 позитивных. Берутся только отзывы, где назван один тип товара, без ссылок и грубого мата. 35 негативных выбраны по словам о браке, дырах и пятнах, недоставке, деньгах, аллергии и запахе, чтобы проблемных случаев хватило для оценки.
+- **Разметка.** Разметку сделал Claude Code (Anthropic) по одному отзыву, до первого запуска агента, по правилам из [eval/labeling.md](eval/labeling.md): темы, нужен ли менеджер и почему. Агент работает на другой модели — Gemini.
+- **Тональность.** Тональность в разметке взята из оценки покупателя в RuReviews, а не из текста.
+- **Результаты.** В `eval/results.jsonl` по каждому отзыву записаны решение, ответ, полная трасса вызовов, время и токены.
+- **Данные.** Каталог товаров и правила магазина вымышлены, отзывы настоящие.
+
+Стек: Python 3.11+, FastAPI, httpx, Gemini REST API (function calling), BM25 со snowball-стеммингом, pytest + respx, ruff, Docker, GitHub Actions, Vercel.
+
+## English
+
+An AI agent for Wildberries and Ozon sellers. It reads a customer review, looks up the product card and the shop policy through tool calls, and decides whether a manager is needed. Then it drafts a reply in Russian. Every reply goes through a rule check before it can be posted: no promises of money, no contacts, no numbers missing from the review or the tool data. A failed check gets one retry with the list of problems; a second failure blocks the reply and sends the review to a manager.
+
+Live run on 150 real reviews from the open RuReviews dataset, labelled one by one before the agent ever ran (`gemini-3.5-flash-lite`, 22 Dec 2026, full report in [eval/report.md](eval/report.md)):
+- reviews that need a manager (defect, lost order, money, fraud claims, health): **51 of 51** sent to a manager;
+- of all reviews sent to a manager, 51 of 75 needed one per the labels (68%);
+- review topics (10 classes): **micro-F1 0.87**;
+- size questions where the agent opened the size chart: 81 of 82;
+- replies that broke a check rule: 0 of 150;
+- median 11.2 s per review (95th percentile 28.3 s), 2952 input and 196 output tokens on average.
+
+WB (feedbacks API) and Ozon (review API) clients are written from the official docs and tested on mocks; they have not been run against a real seller account. Sync is a dry run unless `MP_PUBLISH=1`.
+
+## Лицензия
+
+MIT, см. [LICENSE](LICENSE). Тексты отзывов взяты из RuReviews, лицензия Apache-2.0, подробности — в [NOTICE](NOTICE). Товары и правила магазина вымышлены.

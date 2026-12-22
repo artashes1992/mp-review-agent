@@ -88,6 +88,8 @@ class Review:
     rating: int | None = None
     product_name: str | None = None
     id: str | None = None
+    # A card from outside the demo catalog (a real WB card): get_product_card returns it for this nm_id.
+    card: dict[str, Any] | None = None
 
 
 @dataclass
@@ -209,7 +211,8 @@ class ReviewAgent:
 def format_review(review: Review) -> str:
     lines = ["Отзыв покупателя."]
     if review.nm_id is not None:
-        name = review.product_name or (catalog.get_card(review.nm_id) or {}).get("name") or "—"
+        card = review.card or catalog.get_card(review.nm_id) or {}
+        name = review.product_name or card.get("name") or "—"
         lines.append(f"Товар: {name}, артикул {review.nm_id}.")
     if review.rating is not None:
         lines.append(f"Оценка: {review.rating} из 5.")
@@ -223,7 +226,7 @@ def run_tool(call: FunctionCall, review: Review) -> dict[str, Any]:
             nm_id = int(call.args.get("nm_id", review.nm_id or 0))
         except (TypeError, ValueError):
             return {"error": "артикул должен быть числом"}
-        card = catalog.get_card(nm_id)
+        card = review.card if review.card and nm_id == review.nm_id else catalog.get_card(nm_id)
         return card if card else {"error": f"товар с артикулом {nm_id} не найден"}
     if call.name == "search_shop_policy":
         query = str(call.args.get("query", "")).strip()

@@ -4,7 +4,7 @@
 
 AI-агент для продавца на Wildberries и Ozon. Читает отзыв покупателя, сам открывает карточку товара и правила магазина, решает, нужен ли менеджер, и пишет ответ. До отправки ответ проходит проверку: в нём не должно быть обещаний денег, контактов и чисел, которых нет в данных.
 
-**Демо:** https://mp-review-agent.vercel.app · **Отчёт о проверке на 150 отзывах:** [eval/report.md](eval/report.md) · **API:** [/api/docs](https://mp-review-agent.vercel.app/api/docs) · [English below](#english)
+**Демо:** https://mp-review-agent.vercel.app (там же [разбор любого артикула WB](#разбор-артикула-wb)) · **Отчёт о проверке на 150 отзывах:** [eval/report.md](eval/report.md) · **API:** [/api/docs](https://mp-review-agent.vercel.app/api/docs) · [English below](#english)
 
 ![Агент разбирает отзыв: вызовы инструментов, решение и черновик ответа; итоги проверки на 150 отзывах](docs/cover.jpg)
 
@@ -65,6 +65,7 @@ AI-агент для продавца на Wildberries и Ozon. Читает о�
 | `catalog.py`, `data/catalog.json` | карточки 23 товаров, у 20 из них есть размерная сетка |
 | `llm.py` | клиент Gemini REST API без SDK: повтор при 429, 5xx и сетевых ошибках, потом запасная модель |
 | `marketplaces.py`, `sync.py` | клиенты WB и Ozon, публикация ответов |
+| `wb_public.py`, `digest.py` | разбор артикула WB по открытым данным: статистика в коде, темы — один вызов модели |
 | `api.py`, `static/index.html` | FastAPI и демо-страница с трассой вызовов; лимит запросов по IP и в сутки |
 | `eval/` | разметка, прогон, отчёт |
 
@@ -78,6 +79,19 @@ AI-агент для продавца на Wildberries и Ozon. Читает о�
 
 Клиенты написаны по документации WB и Ozon и проверены на моках (`tests/test_marketplaces.py`). С настоящим кабинетом продавца они не запускались.
 
+## Разбор артикула WB
+
+На демо-странице можно вставить артикул или ссылку на товар Wildberries. Ключ продавца не нужен: карточку и отзывы страница берёт прямо в браузере с открытых хостов WB (`basket-NN.wbbasket.ru`, `feedbacks2.wb.ru`). На сервер уходят только нужные поля, без имён покупателей и фото. Ссылка вида `https://mp-review-agent.vercel.app/?nm=<артикул>` открывает страницу сразу с разбором. Темы рассчитаны на одежду.
+
+Код считает по данным WB:
+- рейтинг и распределение оценок;
+- посадку по отметкам покупателей («в размер», «маломерит», «большемерит»): какие размеры отмечают чаще и у какого цвета (артикула) карточки посадка отличается от остальных;
+- долю отзывов с ответом продавца, медиану времени ответа и отзывы на 1–3★ без ответа.
+
+Модель делает одно: одним вызовом `submit_labels` размечает 60 последних отзывов с текстом по тем же 10 темам, что и агент. Счёт жалоб и похвал по темам, цитаты покупателей и подсказки код строит из этой разметки. Пример подсказки: о размере пишут в N из 60 отзывов, чаще всего про грудь. По каждому отзыву на 1–3★ можно получить черновик ответа. Агент пишет его по настоящей карточке товара, и ответ проходит ту же проверку.
+
+Точность разметки тем на отзывах WB отдельно не измерялась. Цифры eval выше относятся к агенту на отзывах RuReviews.
+
 ## Запуск
 
 ```bash
@@ -88,6 +102,7 @@ cp .env.example .env        # GEMINI_API_KEY: https://aistudio.google.com/apikey
 mp-review-agent review "Маломерит на размер, ткань тонкая" --nm 100101
 mp-review-agent serve       # страница и API на http://127.0.0.1:8000
 mp-review-agent sync wb     # сухой прогон по неотвеченным отзывам, нужен WB_TOKEN
+mp-review-agent wb 123456789   # разбор отзывов артикула WB по открытым данным; --json — весь результат
 
 pytest -q                   # без ключей: модель по сценарию, моки API маркетплейсов
 python eval/run_eval.py     # прогон на 150 отзывах, нужен ключ; --resume продолжает прерванный
@@ -124,6 +139,8 @@ Live run on 150 real reviews from the open RuReviews dataset, labelled one by on
 - size questions where the agent opened the size chart: 81 of 82;
 - replies that broke a check rule: 0 of 150;
 - median 11.2 s per review (95th percentile 28.3 s), 2952 input and 196 output tokens on average.
+
+The demo page also builds a digest of any Wildberries product from public data, no seller key: the browser loads the card and the reviews from WB's open hosts, code counts the rating, fit marks (including a color whose fit differs from the rest), seller answer rate and median answer time, and one model call labels the 60 newest reviews with the same 10 topics. Topic counts, buyer quotes and hints are built in code from those labels. Label accuracy on WB reviews has not been measured separately.
 
 WB (feedbacks API) and Ozon (review API) clients are written from the official docs and tested on mocks; they have not been run against a real seller account. Sync is a dry run unless `MP_PUBLISH=1`.
 

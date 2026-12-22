@@ -132,3 +132,17 @@ def test_numbers_from_the_card_are_allowed_after_the_card_was_read():
     )
     res = ReviewAgent(FakeLlm(turn(card), turn(grounded))).run(REVIEW)
     assert not res.blocked and res.violations == []
+
+
+def test_outside_card_is_used_for_its_article():
+    from mp_review_agent.agent import run_tool
+
+    card = {
+        "nm_id": 555,
+        "name": "Платье миди",
+        "size_chart": [{"размер": "M", "Обхват груди, в см": "90-94"}],
+    }
+    review = Review(text="Маломерит", nm_id=555, card=card)
+    assert "Товар: Платье миди, артикул 555." in format_review(review)
+    assert run_tool(FunctionCall("get_product_card", {"nm_id": 555}), review) == card
+    assert "error" in run_tool(FunctionCall("get_product_card", {"nm_id": 556}), review)

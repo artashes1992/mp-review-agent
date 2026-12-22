@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t mp-review-agent .
-      - name: Start without a key; the page and the catalog work, a review gets 503
+      - name: Start without a key; the page, the catalog and the WB digest numbers work, a review gets 503
         run: |
           docker run --detach --publish 8000:8000 --name app mp-review-agent
           for i in $(seq 1 30); do curl -fsS localhost:8000/api/health && break; sleep 1; done
@@ -39,6 +39,8 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/api/review \
             -H 'Content-Type: application/json' -d '{"text": "Маломерит на размер"}')
           test "$code" = 503
+          curl -fsS localhost:8000/api/wb/digest -H 'Content-Type: application/json' \
+            -d '{"card": {"nm_id": 123456789}, "feedbacks": {"feedbacks": []}}' | grep -q '"loaded":0'
       - name: Logs and image size
         if: always()
         run: |

@@ -2,6 +2,7 @@
 
 mp-review-agent review "Платье маломерит, взяла 46 — село как 44" --nm 100101
 mp-review-agent sync wb --limit 10        # dry run unless MP_PUBLISH=1
+mp-review-agent wb 123456789              # digest of a WB card's public reviews
 mp-review-agent serve --port 8000
 """
 
@@ -27,6 +28,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("marketplace", choices=["wb", "ozon"])
     s.add_argument("--limit", type=int, default=20)
     s.add_argument("--sandbox", action="store_true", help="песочница WB")
+    d = sub.add_parser("wb", help="разбор отзывов артикула WB по открытым данным")
+    d.add_argument("article", help="артикул или ссылка на товар WB")
+    d.add_argument("--limit", type=int, default=60, help="сколько последних отзывов с текстом размечать")
+    d.add_argument("--json", action="store_true", help="весь результат в JSON")
     w = sub.add_parser("serve", help="веб-страница и API")
     w.add_argument("--host", default="127.0.0.1")
     w.add_argument("--port", type=int, default=8000)
@@ -39,6 +44,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     settings = config.load()
+    if a.cmd == "wb":
+        return wb_digest(a, settings, ap)
     agent = ReviewAgent(config.make_llm(settings))
     if a.cmd == "review":
         res = agent.run(Review(text=a.text, nm_id=a.nm, rating=a.rating))
@@ -72,6 +79,69 @@ def main(argv: list[str] | None = None) -> int:
         if d:
             print("   ответ:", d.reply)
     return 0
+
+
+def wb_digest(a: argparse.Namespace, settings: config.Settings, ap: argparse.ArgumentParser) -> int:
+    from . import digest, wb_public
+
+    nm = wb_public.parse_nm(a.article)
+    if nm is None:
+        ap.error("нужен артикул или ссылка на товар WB")
+    try:
+        card, fb = wb_public.load(nm)
+    except wb_public.WbError as e:
+        print("Ошибка:", e)
+        return 1
+    llm = config.make_llm(settings) if settings.gemini_api_key else None
+    res = digest.build(card, fb, llm, limit=a.limit)
+    if a.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        print_digest(res)
+    return 0
+
+
+def print_digest(d: dict) -> None:
+    p, t, r, fit, ans, lab = d["product"], d["totals"], d["rating"], d["fit"], d["answers"], d["labels"]
+    print(" · ".join(str(x) for x in (p["name"], p["brand"], p["subject"], f"артикул {p['nm_id']}") if x))
+    print(
+        f"Отзывов на WB: {t['reviews']} (с текстом {t['with_text']}), загружено {t['loaded']}, "
+        f"артикулов: {t['articles']}"
+    )
+    dist = " · ".join(f"{k}★ {v}" for k, v in r["distribution"].items())
+    print(f"Рейтинг на WB: {r['wb_rating'] or '—'} · {dist}")
+    if pct := fit["percent"]:
+        print(
+            f"Посадка: в размер {pct['ok']}%, маломерит {pct['smaller']}%, большемерит {pct['bigger']}% "
+            f"(отметок в загруженных отзывах: {fit['marked']})"
+        )
+    median = f", медиана {ans['median_hours']} ч" if ans["median_hours"] is not None else ""
+    print(
+        f"Ответы продавца: {ans['answered']} из {ans['of']}{median}; "
+        f"без ответа на 1–3★: {ans['unanswered_negative']}"
+    )
+    if lab["error"]:
+        print("\nТемы не размечены:", lab["error"])
+    else:
+        print(f"\nТемы ({lab['labeled']} последних отзывов с текстом, {lab.get('model')}):")
+    for tp in d["topics"]:
+        parts = ", ".join(f"{k} — {v}" for k, v in tp.get("parts") or [])
+        print(
+            f"  {tp['name']}: жалоб {tp['complaints']}, похвал {tp['praise']}"
+            + (f" · {parts}" if parts else "")
+        )
+        for q in tp["quotes"]:
+            meta = ", ".join(str(x) for x in (q["date"], q["rating"] and f"{q['rating']}★", q["size"]) if x)
+            print(f"    «{q['text']}» — {meta}")
+    if d["hints"]:
+        print("\nПодсказки:")
+        for h in d["hints"]:
+            print("  -", h)
+    if d["negative"]:
+        print("\nПоследние отзывы на 1–3★:")
+        for n in d["negative"]:
+            status = "есть ответ" if n["answered"] else "без ответа"
+            print(f"  {n['rating']}★, {n['date']}, {status}: {n['text']}")
 
 
 def print_result(res) -> None:

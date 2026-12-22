@@ -10,10 +10,10 @@ from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-from . import __version__, catalog, config
-from .agent import Review, ReviewAgent
+from . import __version__, catalog, config, digest, wb_public
+from .agent import Llm, Review, ReviewAgent
 
 settings = config.load()
 app = FastAPI(
@@ -56,18 +56,60 @@ class RateLimiter:
 
 
 limiter = RateLimiter(settings.demo_rpm, per_day=300)
+# A WB digest sends up to 60 reviews to the model in one call, so it gets a lower limit of its own.
+wb_limiter = RateLimiter(per_minute=3, per_day=150)
+MAX_CARD_CHARS = 12000
+MAX_FEEDBACKS = 1000
 
 
 class ReviewIn(BaseModel):
     text: str = Field(min_length=3, max_length=2000, description="Текст отзыва")
     nm_id: int | None = Field(default=None, description="Артикул товара из демо-каталога")
     rating: int | None = Field(default=None, ge=1, le=5, description="Оценка, если есть")
+    card: dict[str, Any] | None = Field(
+        default=None, description="Карточка товара не из каталога: поле card из ответа /api/wb/digest"
+    )
+
+    @field_validator("card")
+    @classmethod
+    def small_card(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        if v is None:
+            return None
+        v = {k: v[k] for k in wb_public.CARD_KEYS if k in v}
+        if len(json.dumps(v, ensure_ascii=False)) > MAX_CARD_CHARS:
+            raise ValueError(f"карточка длиннее {MAX_CARD_CHARS} знаков")
+        return v
+
+
+class WbDigestIn(BaseModel):
+    card: dict[str, Any] = Field(description="card.json товара с basket-NN.wbbasket.ru")
+    feedbacks: dict[str, Any] = Field(description="Ответ feedbacks2.wb.ru/feedbacks/v2/{imt_id}")
+
+    @field_validator("card")
+    @classmethod
+    def card_has_nm(cls, v: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(v.get("nm_id"), int):
+            raise ValueError("в карточке нет nm_id")
+        return v
+
+    @field_validator("feedbacks")
+    @classmethod
+    def not_too_many(cls, v: dict[str, Any]) -> dict[str, Any]:
+        items = v.get("feedbacks") or []
+        if not isinstance(items, list) or len(items) > MAX_FEEDBACKS:
+            raise ValueError(f"feedbacks — список не длиннее {MAX_FEEDBACKS}")
+        return v
 
 
 def get_agent() -> ReviewAgent:
     if not settings.gemini_api_key:
         raise HTTPException(503, "Модель не настроена: нет GEMINI_API_KEY")
     return ReviewAgent(config.make_llm(settings))
+
+
+def get_digest_llm() -> Llm | None:
+    """Without a key the digest still returns the plain numbers, only the topic labels are missing."""
+    return config.make_llm(settings) if settings.gemini_api_key else None
 
 
 # Vercel sets x-real-ip to the caller's address itself. Without such a proxy in front anyone can send that
@@ -128,5 +170,16 @@ def review(
 ) -> dict[str, Any]:
     if not limiter.allow(client_ip(request)):
         raise HTTPException(429, "Слишком много запросов. Попробуйте через минуту.")
-    res = agent.run(Review(text=body.text.strip(), nm_id=body.nm_id, rating=body.rating))
+    card = body.card if body.card and body.card.get("nm_id") == body.nm_id else None
+    res = agent.run(Review(text=body.text.strip(), nm_id=body.nm_id, rating=body.rating, card=card))
     return res.as_dict()
+
+
+@app.post("/api/wb/digest")
+def wb_digest(
+    body: WbDigestIn, request: Request, llm: Annotated[Llm | None, Depends(get_digest_llm)]
+) -> dict[str, Any]:
+    """Digest of a WB card's reviews. The page loads the card and the reviews from WB in the browser."""
+    if not wb_limiter.allow(client_ip(request)):
+        raise HTTPException(429, "Слишком много запросов. Попробуйте через минуту.")
+    return digest.build(body.card, body.feedbacks, llm)

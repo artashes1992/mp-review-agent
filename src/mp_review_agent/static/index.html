@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Агент ответов на отзывы WB и Ozon</title>
-<meta name="description" content="AI-агент разбирает отзывы покупателей Wildberries и Ozon: темы, нужен ли менеджер, ответ продавца. Gemini, вызов инструментов, проверка ответа, eval на 150 размеченных отзывах.">
+<meta name="description" content="AI-агент разбирает отзывы покупателей Wildberries и Ozon: темы, нужен ли менеджер, ответ продавца. Разбор любого артикула WB по открытым данным. Gemini, вызов инструментов, проверка ответа, eval на 150 размеченных отзывах.">
 <style>
   :root {
     --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #5d6778; --line: #e3e6eb;
@@ -88,6 +88,35 @@
     border-radius: 50%; display: inline-block; animation: spin 0.8s linear infinite; vertical-align: -4px; margin-right: 8px; }
   @keyframes spin { to { transform: rotate(360deg); } }
   footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
+  .wb { margin: 22px 0 4px; }
+  .wb-lead { margin: 0 0 12px; max-width: 900px; }
+  .wb-row { display: grid; grid-template-columns: 1fr 170px; gap: 10px; }
+  .wb-row button.primary { margin-top: 0; }
+  input[type=text] { width: 100%; font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; }
+  .wb-title { font-weight: 700; font-size: 17px; margin: 18px 0 2px; }
+  .wb-sub { color: var(--muted); font-size: 13px; margin: 0; }
+  .wb .stats { margin: 14px 0 4px; }
+  .wb .stat b { font-size: 18px; }
+  .wb-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; }
+  @media (max-width: 860px) { .wb-cols, .wb-row { grid-template-columns: 1fr; } }
+  ul.hints { margin: 0; padding: 0; list-style: none; }
+  ul.hints li { border-left: 4px solid var(--amber); background: var(--amber-soft); border-radius: 8px;
+    padding: 8px 12px; margin-bottom: 8px; font-size: 14px; }
+  .tp, .neg { border-top: 1px solid var(--line); padding: 10px 0; }
+  .tp-head { display: flex; justify-content: space-between; gap: 10px; font-weight: 600; font-size: 14px; }
+  .tp-nums { color: var(--muted); font-weight: 400; font-size: 13px; white-space: nowrap; }
+  .bar { height: 6px; background: var(--code); border-radius: 3px; margin: 6px 0; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--red); border-radius: 3px; }
+  .parts { font-size: 13px; color: var(--muted); }
+  blockquote { margin: 6px 0 0; padding: 4px 10px; border-left: 3px solid var(--line); font-size: 13.5px; }
+  blockquote small, .neg small { display: block; color: var(--muted); font-size: 12px; }
+  .neg-text { font-size: 14px; white-space: pre-wrap; margin: 4px 0; }
+  .neg .badges { margin: 4px 0 0; }
+  button.small { border: 1px solid var(--accent); background: transparent; color: var(--accent); border-radius: 8px;
+    padding: 5px 11px; font: inherit; font-size: 13px; cursor: pointer; margin-top: 6px; }
+  button.small:disabled { opacity: .6; cursor: wait; }
+  .draft { margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -103,6 +132,18 @@
       <a href="/api/docs">API</a>
     </div>
   </header>
+
+  <section class="card wb" id="wb">
+    <h2>Разбор артикула Wildberries</h2>
+    <p class="hint wb-lead">Вставьте артикул или ссылку на свой товар. Страница сама возьмёт с WB открытую карточку и отзывы,
+      код посчитает оценки, посадку и ответы продавца, а модель разметит последние 60 отзывов с текстом по темам жалоб.
+      Имена покупателей и фото на сервер не отправляются.</p>
+    <form class="wb-row" id="wb-form">
+      <input type="text" id="wb-nm" aria-label="Артикул или ссылка на товар WB" placeholder="Артикул или ссылка на товар WB" required>
+      <button class="primary" id="wb-go" type="submit">Разобрать отзывы</button>
+    </form>
+    <div id="wb-out" hidden></div>
+  </section>
 
   <section id="stats" hidden>
     <div class="stats" id="stat-cards"></div>
@@ -136,7 +177,7 @@
     </section>
   </div>
 
-  <footer>Gemini (function calling) · FastAPI · BM25 по правилам магазина · проверка ответа без LLM · 150 размеченных отзывов в eval.</footer>
+  <footer>Gemini (function calling) · FastAPI · BM25 по правилам магазина · проверка ответа без LLM · 150 размеченных отзывов в eval · разбор артикула WB по открытым данным.</footer>
 </div>
 
 <script>
@@ -178,10 +219,9 @@ function showStats(s) {
 
 function violationsText(list) { return list.map((v) => v.detail).join("; "); }
 
-function render(r) {
-  const out = $("out");
+function render(r, out = $("out"), compact = false) {
   out.replaceChildren();
-  $("placeholder").hidden = true;
+  if (!compact) $("placeholder").hidden = true;
   out.hidden = false;
   if (r.error && !r.decision) {
     out.append(el("div", { class: "error" }, "Модель не ответила: " + r.error));
@@ -205,7 +245,6 @@ function render(r) {
   else if (r.guard_retries) out.append(el("p", { class: "check fixed" }, "Первый ответ нарушил правило (" + violationsText(r.first_violations) + "), агент исправил."));
   else out.append(el("p", { class: "check ok" }, "Проверка пройдена: нет контактов, обещаний и выдуманных цифр."));
 
-  out.append(el("h3", {}, "Ход работы агента"));
   const ol = el("ol", { class: "trace" });
   for (const t of r.trace) {
     const rejected = t.tool === "submit_decision" && t.violations && t.violations.length;
@@ -220,7 +259,8 @@ function render(r) {
     }
     ol.append(li);
   }
-  out.append(ol);
+  if (compact) out.append(el("details", {}, el("summary", {}, "Ход работы агента"), ol));
+  else out.append(el("h3", {}, "Ход работы агента"), ol);
   out.append(el("div", { class: "meta" },
     `${r.model || "модель"} · вызовов модели: ${r.steps} · токены: ${r.input_tokens} / ${r.output_tokens} · ${(r.latency_ms / 1000).toFixed(1)} с`));
 }
@@ -247,7 +287,187 @@ $("form").addEventListener("submit", async (e) => {
   }
 });
 
+// ---- Разбор артикула WB: карточка и отзывы грузятся из браузера с открытых хостов WB (CORS *) ----
+const BASKET_VOLS = [143, 287, 431, 719, 1007, 1061, 1115, 1169, 1313, 1601, 1655, 1919, 2045, 2189, 2405, 2621,
+  2837, 3053, 3269, 3485, 3701, 3917, 4133, 4349, 4565];
+const FIT = { ok: "в размер", smaller: "маломерит", bigger: "большемерит" };
+let wbCard = null;
+
+function parseNm(s) {
+  s = s.trim();
+  if (/^\d{4,12}$/.test(s)) return Number(s);
+  const m = s.match(/\/catalog\/(\d{4,12})(?:\/|$|\?)/);
+  return m ? Number(m[1]) : null;
+}
+
+function cardUrl(nm, b) {
+  return `https://basket-${String(b).padStart(2, "0")}.wbbasket.ru/vol${Math.floor(nm / 1e5)}/part${Math.floor(nm / 1e3)}/${nm}/info/ru/card.json`;
+}
+
+async function tryCard(nm, b) {
+  try {
+    const r = await fetch(cardUrl(nm, b));
+    if (!r.ok) return null;
+    const d = await r.json();
+    return d && d.nm_id === nm ? d : null;
+  } catch { return null; }
+}
+
+async function findCard(nm) {
+  const guess = BASKET_VOLS.findIndex((top) => Math.floor(nm / 1e5) <= top) + 1;
+  if (guess) { const c = await tryCard(nm, guess); if (c) return c; }
+  const all = [...Array(60).keys()].map((i) => i + 1).filter((b) => b !== guess);
+  const order = guess ? all : all.filter((b) => b > 25).concat(all.filter((b) => b <= 25));
+  for (let i = 0; i < order.length; i += 12) {
+    const found = (await Promise.all(order.slice(i, i + 12).map((b) => tryCard(nm, b)))).find(Boolean);
+    if (found) return found;
+  }
+  return null;
+}
+
+async function loadFeedbacks(imt) {
+  for (const host of ["https://feedbacks2.wb.ru", "https://feedbacks1.wb.ru"]) {
+    try {
+      const r = await fetch(`${host}/feedbacks/v2/${imt}`);
+      if (r.ok) return await r.json();
+    } catch { /* следующий хост */ }
+  }
+  throw new Error("WB не отдал отзывы. Попробуйте ещё раз через минуту.");
+}
+
+function slimCard(c) {
+  return { nm_id: c.nm_id, imt_id: c.imt_id, imt_name: c.imt_name, subj_name: c.subj_name,
+    selling: { brand_name: c.selling && c.selling.brand_name }, options: c.options, sizes_table: c.sizes_table,
+    nm_colors_names: c.nm_colors_names, description: String(c.description || "").slice(0, 2000) };
+}
+
+function slimFeedbacks(f) {
+  const list = (f.feedbacks || []).slice()
+    .sort((a, b) => String(b.createdDate).localeCompare(String(a.createdDate))).slice(0, 300)
+    .map((x) => ({ id: x.id, nmId: x.nmId, text: x.text, pros: x.pros, cons: x.cons,
+      productValuation: x.productValuation, size: x.size, color: x.color, matchingSize: x.matchingSize,
+      createdDate: x.createdDate, answer: x.answer ? { createDate: x.answer.createDate } : null }));
+  return { valuation: f.valuation, valuationDistribution: f.valuationDistribution,
+    matchingSizePercentages: f.matchingSizePercentages, feedbackCount: f.feedbackCount,
+    feedbackCountWithText: f.feedbackCountWithText, feedbacks: list };
+}
+
+function num(x) { return String(Math.round(x * 10) / 10).replace(".", ","); }
+
+function quoteMeta(q) {
+  return [q.date, q.rating ? q.rating + "★" : null, q.size, q.color].filter(Boolean).join(" · ");
+}
+
+function stat(value, label) { return el("div", { class: "stat" }, el("b", {}, value), el("span", {}, label)); }
+
+function renderDigest(d) {
+  const out = $("wb-out");
+  out.replaceChildren();
+  wbCard = d.card;
+  const p = d.product, t = d.totals, a = d.answers, fit = d.fit, L = d.labels;
+  out.append(el("p", { class: "wb-title" }, p.name || "Товар"),
+    el("p", { class: "wb-sub" }, [p.brand, p.subject, "артикул " + p.nm_id].filter(Boolean).join(" · ") +
+      ` · отзывов на WB: ${t.reviews ?? "—"}, с текстом ${t.with_text ?? "—"} · загружено ${t.loaded}` +
+      (t.articles > 1 ? ` · цветов (артикулов) в карточке: ${t.articles}` : "")));
+
+  const dist = [5, 4, 3, 2, 1].map((k) => `${k}★ ${d.rating.distribution[k] ?? 0}`).join(" · ");
+  const pct = fit.percent;
+  const fitText = pct ? `${pct.ok}% в размер` : "—";
+  const fitSub = pct ? `маломерит ${pct.smaller}% · большемерит ${pct.bigger}%` : "нет отметок";
+  const median = a.median_hours == null ? "" : a.median_hours >= 48 ? `, медиана ${num(a.median_hours / 24)} дн.` : `, медиана ${num(a.median_hours)} ч`;
+  out.append(el("div", { class: "stats" },
+    stat(d.rating.wb_rating ? `${d.rating.wb_rating} ★` : "—", "рейтинг на WB · " + dist),
+    stat(fitText, "посадка по отметкам покупателей · " + fitSub),
+    stat(`${a.answered} из ${a.of}`, "отзывов с ответом продавца" + median),
+    stat(String(a.unanswered_negative), "отзывов на 1–3★ без ответа")));
+
+  if (d.hints.length) {
+    out.append(el("h3", {}, "Что видно по отзывам"));
+    const ul = el("ul", { class: "hints" });
+    for (const h of d.hints) ul.append(el("li", {}, h));
+    out.append(ul);
+  }
+
+  const cols = el("div", { class: "wb-cols" });
+  const left = el("div", {}, el("h3", {}, `Темы: ${L.labeled} последних отзывов с текстом`));
+  if (L.error) left.append(el("div", { class: "error" }, "Темы не размечены: " + L.error));
+  else if (!d.topics.length) left.append(el("p", { class: "hint" }, "Жалоб и похвал по темам не найдено."));
+  for (const tp of d.topics) {
+    const box = el("div", { class: "tp" },
+      el("div", { class: "tp-head" }, el("span", {}, tp.name), el("span", { class: "tp-nums" }, `жалоб ${tp.complaints} · похвал ${tp.praise}`)));
+    const bar = el("div", { class: "bar" }, el("i"));
+    bar.firstChild.style.width = (L.labeled ? Math.round(100 * tp.complaints / L.labeled) : 0) + "%";
+    box.append(bar);
+    if (tp.parts && tp.parts.length) box.append(el("div", { class: "parts" }, "О чём пишут: " + tp.parts.map(([k, v]) => `${k} — ${v}`).join(", ")));
+    for (const q of tp.quotes) box.append(el("blockquote", {}, q.text, el("small", {}, quoteMeta(q))));
+    left.append(box);
+  }
+  const right = el("div", {}, el("h3", {}, "Последние отзывы на 1–3★"));
+  if (!d.negative.length) right.append(el("p", { class: "hint" }, "Таких отзывов среди загруженных нет."));
+  for (const n of d.negative) {
+    const badges = el("div", { class: "badges" },
+      n.answered ? el("span", { class: "badge b-green" }, "Есть ответ") : el("span", { class: "badge b-red" }, "Без ответа"));
+    for (const c of (n.label && n.label.complaints) || []) badges.append(el("span", { class: "topic" }, TOPIC[c] || c));
+    const draft = el("div", { class: "draft" });
+    const btn = el("button", { type: "button", class: "small" }, "Черновик ответа агента");
+    btn.onclick = () => draftReply(n, btn, draft);
+    right.append(el("div", { class: "neg" }, el("small", {}, quoteMeta(n)), el("div", { class: "neg-text" }, n.full_text), badges, btn, draft));
+  }
+  cols.append(left, right);
+  out.append(cols);
+  out.append(el("div", { class: "meta" },
+    (L.model ? `${L.model} · разметка одним вызовом · токены ${L.input_tokens} / ${L.output_tokens} · ` : "") +
+    "цифры посчитаны кодом по данным WB, цитаты — слова покупателей (длинные обрезаны)."));
+}
+
+async function draftReply(n, btn, box) {
+  btn.disabled = true;
+  box.replaceChildren(el("div", { class: "hint" }, el("span", { class: "spinner" }), "Агент пишет ответ, обычно 5–20 секунд…"));
+  const body = { text: n.full_text.slice(0, 2000), nm_id: wbCard.nm_id, rating: n.rating, card: wbCard };
+  try {
+    const resp = await fetch("/api/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(typeof data.detail === "string" ? data.detail : `HTTP ${resp.status}`);
+    render(data, box, true);
+  } catch (err) {
+    box.replaceChildren(el("div", { class: "error" }, String(err.message || err)));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+$("wb-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const out = $("wb-out");
+  out.hidden = false;
+  const nm = parseNm($("wb-nm").value);
+  if (!nm) { out.replaceChildren(el("div", { class: "error" }, "Нужен артикул (только цифры) или ссылка вида wildberries.ru/catalog/…/detail.aspx")); return; }
+  const step = (text) => out.replaceChildren(el("div", { class: "empty" }, el("span", { class: "spinner" }), text));
+  $("wb-go").disabled = true;
+  try {
+    step("Ищу карточку на WB…");
+    const card = await findCard(nm);
+    if (!card) throw new Error(`Карточка ${nm} на WB не найдена. Проверьте артикул.`);
+    step("Загружаю отзывы…");
+    const fb = await loadFeedbacks(card.imt_id);
+    step("Модель размечает отзывы, обычно 5–15 секунд…");
+    const resp = await fetch("/api/wb/digest", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ card: slimCard(card), feedbacks: slimFeedbacks(fb) }) });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(typeof data.detail === "string" ? data.detail : `HTTP ${resp.status}`);
+    renderDigest(data);
+    history.replaceState(null, "", "?nm=" + nm);
+  } catch (err) {
+    out.replaceChildren(el("div", { class: "error" }, String(err.message || err)));
+  } finally {
+    $("wb-go").disabled = false;
+  }
+});
+
 load();
+// a link like /?nm=123456789 opens the page with this article's digest
+const startNm = new URLSearchParams(location.search).get("nm");
+if (startNm) { $("wb-nm").value = startNm; $("wb-form").requestSubmit(); }
 </script>
 </body>
 </html>

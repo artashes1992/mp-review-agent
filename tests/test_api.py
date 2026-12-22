@@ -70,3 +70,58 @@ def test_client_ip_trusts_header_only_behind_proxy(monkeypatch):
     assert api.client_ip(req) == "10.0.0.2"
     monkeypatch.setattr(api, "TRUST_PROXY", True)
     assert api.client_ip(req) == "203.0.113.7"
+
+
+def test_review_with_an_outside_card():
+    agent = FakeAgent()
+    c = make_client(agent)
+    card = {"nm_id": 555, "name": "Платье миди", "size_chart": [{"размер": "M"}], "extra": "x"}
+    body = {"text": "Маломерит в груди", "nm_id": 555, "rating": 3, "card": card}
+    assert c.post("/api/review", json=body).status_code == 200
+    assert agent.seen[0].card == {"nm_id": 555, "name": "Платье миди", "size_chart": [{"размер": "M"}]}
+    # a card for another article is not used
+    assert c.post("/api/review", json={**body, "nm_id": 556}).status_code == 200
+    assert agent.seen[1].card is None
+    big = {**card, "description": "д" * 13000}
+    assert c.post("/api/review", json={**body, "card": big}).status_code == 422
+    api.app.dependency_overrides.clear()
+
+
+WB_BODY = {
+    "card": {"nm_id": 555, "imt_id": 1, "imt_name": "Платье миди"},
+    "feedbacks": {
+        "feedbackCount": 1,
+        "feedbacks": [
+            {
+                "id": "a",
+                "nmId": 555,
+                "text": "Маломерит",
+                "productValuation": 2,
+                "matchingSize": "smaller",
+                "createdDate": "2026-12-01T10:00:00Z",
+                "answer": None,
+            }
+        ],
+    },
+}
+
+
+def test_wb_digest_without_model_and_rate_limit():
+    api.app.dependency_overrides[api.get_digest_llm] = lambda: None
+    api.wb_limiter = api.RateLimiter(per_minute=1, per_day=10)
+    c = TestClient(api.app)
+    r = c.post("/api/wb/digest", json=WB_BODY)
+    assert r.status_code == 200
+    d = r.json()
+    assert d["product"]["name"] == "Платье миди" and d["labels"]["error"] == "модель не настроена"
+    assert d["answers"]["unanswered_negative"] == 1 and d["negative"][0]["text"] == "Маломерит"
+    assert c.post("/api/wb/digest", json=WB_BODY).status_code == 429
+    api.app.dependency_overrides.clear()
+
+
+def test_wb_digest_validation():
+    api.wb_limiter = api.RateLimiter(per_minute=10, per_day=10)
+    c = TestClient(api.app)
+    assert c.post("/api/wb/digest", json={**WB_BODY, "card": {"imt_id": 1}}).status_code == 422
+    many = {"feedbacks": [{}] * (api.MAX_FEEDBACKS + 1)}
+    assert c.post("/api/wb/digest", json={**WB_BODY, "feedbacks": many}).status_code == 422

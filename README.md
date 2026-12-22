@@ -6,7 +6,7 @@ AI-агент для продавца на Wildberries и Ozon. Читает о�
 
 ## Результаты на 150 настоящих отзывах
 
-Живой прогон 22.12.2026 на `gemini-3.5-flash-lite`. На 4 отзывах сработала запасная модель `gemini-3.1-flash-lite`. Отзывы взяты из открытого набора RuReviews: женская одежда и аксессуары. Каждый отзыв размечен до первого запуска агента. Агент получает только текст отзыва и артикул, без оценки в звёздах.
+Живой прогон 22.12.2026 на `gemini-3.5-flash-lite`. На 4 отзывах сработала запасная модель `gemini-3.1-flash-lite`. После прогона в промпт добавлено одно правило: длину изделия и рукава из карточки называть только вместе с размером, для которого они даны. Цифры ниже получены до этой правки. Отзывы взяты из открытого набора RuReviews: женская одежда и аксессуары. Каждый отзыв размечен до первого запуска агента. Агент получает только текст отзыва и артикул, без оценки в звёздах.
 
 | Что проверяли | Результат |
 |---|---|
@@ -113,7 +113,7 @@ CI (GitHub Actions) прогоняет ruff и тесты. Отчёт CI пер�
 
 An AI agent for Wildberries and Ozon sellers. It reads a customer review, looks up the product card and the shop policy through tool calls, and decides whether a manager is needed. Then it drafts a reply in Russian. Every reply goes through a rule check before it can be posted: no promises of money, no contacts, no numbers missing from the review or the tool data. A failed check gets one retry with the list of problems; a second failure blocks the reply and sends the review to a manager.
 
-Live run on 150 real reviews from the open RuReviews dataset, labelled one by one before the agent ever ran (`gemini-3.5-flash-lite`, 22 Dec 2026, full report in [eval/report.md](eval/report.md)):
+Live run on 150 real reviews from the open RuReviews dataset, labelled one by one before the agent ever ran (`gemini-3.5-flash-lite`, 22 Dec 2026, full report in [eval/report.md](eval/report.md)). After the run, one rule was added to the prompt: garment and sleeve lengths from the product card are quoted only with the size they belong to. The numbers below come from before that change.
 - reviews that need a manager (defect, lost order, money, fraud claims, health): **51 of 51** sent to a manager;
 - of all reviews sent to a manager, 51 of 75 needed one per the labels (68%);
 - review topics (10 classes): **micro-F1 0.87**;

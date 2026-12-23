@@ -10,22 +10,25 @@ AI-агент для продавца на Wildberries и Ozon. Читает о�
 
 ## Результаты на 150 настоящих отзывах
 
-Живой прогон 22.12.2026 на `gemini-3.5-flash-lite`. На 4 отзывах сработала запасная модель `gemini-3.1-flash-lite`. После прогона в промпт добавлено одно правило: длину изделия и рукава из карточки называть только вместе с размером, для которого они даны. Цифры ниже получены до этой правки. Отзывы взяты из открытого набора RuReviews: женская одежда и аксессуары. Каждый отзыв размечен до первого запуска агента. Агент получает только текст отзыва и артикул, без оценки в звёздах.
+Живой прогон 23.12.2026 на `gemini-3.5-flash-lite`. На 1 отзыве сработала запасная модель `gemini-3.1-flash-lite`. Прогон сделан с правилом, которое добавили в промпт после первого прогона 22.12: длину изделия и рукава из карточки называть только вместе с размером, для которого они даны. Отзывы взяты из открытого набора RuReviews: женская одежда и аксессуары. Каждый отзыв размечен до первого запуска агента. Агент получает только текст отзыва и артикул, без оценки в звёздах.
 
 | Что проверяли | Результат |
 |---|---|
 | Отзывы, где нужен менеджер (брак, заказ не пришёл, деньги, обвинения, здоровье): агент отдал менеджеру | **51 из 51** |
-| Из отданных менеджеру отзывов он действительно нужен по разметке | 51 из 75 (68%) |
-| Темы отзыва (10 тем), micro-F1 | **0.87** (precision 0.82, recall 0.93) |
-| Отзывы о размере, где агент открыл карточку с размерной сеткой | 81 из 82 |
+| Из отданных менеджеру отзывов он действительно нужен по разметке | 51 из 76 (67%) |
+| Темы отзыва (10 тем), micro-F1 | **0.88** (precision 0.83, recall 0.93) |
+| Отзывы о размере, где агент открыл карточку с размерной сеткой | 79 из 82 |
 | Отзывы для менеджера, где агент открыл правила магазина | 51 из 51 |
-| Ответы, нарушившие правила проверки | 0 из 150 |
-| Время на отзыв, медиана / 95-й перцентиль | 11.2 с / 28.3 с |
-| Токены на отзыв в среднем, вход / выход | 2952 / 196 |
+| Первые ответы, которые проверка вернула модели на исправление | 2 из 150, оба исправлены со второй попытки |
+| Ответы с нарушением правил, которые ушли бы покупателю | 0 из 150 |
+| Время на отзыв, медиана / 95-й перцентиль | 5.8 с / 17.0 с |
+| Токены на отзыв в среднем, вход / выход | 3153 / 195 |
+
+Время зависит от того, как быстро отвечает API Gemini: в прогоне 22.12 на той же модели медиана была 11.2 с.
 
 Где агент ошибается:
-- Из 99 отзывов, которым по разметке хватает автоответа, 24 он всё равно отдал менеджеру. В 20 из них он увидел несоответствие описанию или брак: цвет, состав, кривой шов. Это пограничные случаи: при сомнении агент зовёт человека. Ни одного отзыва, где менеджер нужен, он не пропустил.
-- Тональность совпала с оценкой покупателя в 110 из 150 отзывов. Разметка берёт тональность из звёзд, а покупатели с оценкой 3★ часто пишут одни жалобы.
+- Из 99 отзывов, которым по разметке хватает автоответа, 25 он всё равно отдал менеджеру. В 21 из них он увидел несоответствие описанию или брак: цвет, состав, кривой шов. Это пограничные случаи: при сомнении агент зовёт человека. Ни одного отзыва, где менеджер нужен, он не пропустил.
+- Тональность совпала с оценкой покупателя в 112 из 150 отзывов. Разметка берёт тональность из звёзд, а покупатели с оценкой 3★ часто пишут одни жалобы.
 
 Цифры по каждой теме и причине — в [отчёте](eval/report.md).
 
@@ -35,12 +38,14 @@ AI-агент для продавца на Wildberries и Ozon. Читает о�
 
 1. За один ход модель вызывает два инструмента:
    - `get_product_card(100103)` — состав, посадка, размерная сетка;
-   - `search_shop_policy("размер маломерит совет покупателю")` — раздел правил про размер.
+   - `search_shop_policy("размер маломерит не подошел совет по размеру")` — раздел правил про размер.
 2. Затем вызывает `submit_decision`: тональность neutral, темы size, quality, delivery, менеджер не нужен. Ответ:
-   > Здравствуйте! Спасибо за высокую оценку качества нашей блузки-рубашки. Сожалеем, что размер M оказался вам тесен. Пожалуйста, ориентируйтесь на таблицу размеров в карточке товара, где указаны мерки тела: для размера XS обхват груди составляет 84 см, талии — 66 см, а для размера M — 92 и 74 см соответственно. Модель имеет свободный крой, и при выборе подходящего размера лучше всего сверяться с этими параметрами. Надеемся, следующие покупки будут вас только радовать!
-3. Проверка пропускает ответ: числа 84, 66, 92 и 74 есть в карточке, обещаний и контактов нет. На отзыв ушло 2 вызова модели и 10 с.
+   > Здравствуйте! Спасибо за высокую оценку качества нашей блузки-рубашки. Нам жаль, что размер M оказался вам тесен. Пожалуйста, ориентируйтесь на таблицу размеров в карточке товара, где указаны мерки тела, а также на рекомендации по посадке. Будем рады видеть вас снова!
+3. Проверка пропускает ответ: в нём нет обещаний, контактов и чисел. На отзыв ушло 2 вызова модели и 4.4 с.
 
 Отзыв о браке c003 («…в первый день носки отвалились две заклепки. остались дырки…») агент отдаёт менеджеру. Вместе с отзывом менеджер получает причину и черновик ответа: извинение и совет подать заявку на возврат через маркетплейс, без обещаний денег.
+
+Проверка вернула модели 2 первых ответа из 150, оба раза из-за слова, а не настоящего обещания. На отзыв c019 («…продавец вернул деньги за ателье») модель ответила: «Мы рады, что вопрос с компенсацией был успешно решен». Проверка ловит слово «компенсация» в любом контексте, поэтому вернула ответ с замечанием. Со второй попытки модель убрала эту фразу, и ответ прошёл. На c036 так же сработало слово «скидки» во фразе «маркетплейс управляет платежами, скидками и транзакциями». Проверка намеренно строгая: лишний повтор дешевле обещания денег в публичном ответе.
 
 ## Как устроено
 
@@ -132,13 +137,13 @@ CI (GitHub Actions) прогоняет ruff и тесты. Отчёт CI пер�
 
 An AI agent for Wildberries and Ozon sellers. It reads a customer review, looks up the product card and the shop policy through tool calls, and decides whether a manager is needed. Then it drafts a reply in Russian. Every reply goes through a rule check before it can be posted: no promises of money, no contacts, no numbers missing from the review or the tool data. A failed check gets one retry with the list of problems; a second failure blocks the reply and sends the review to a manager.
 
-Live run on 150 real reviews from the open RuReviews dataset, labelled one by one before the agent ever ran (`gemini-3.5-flash-lite`, 22 Dec 2026, full report in [eval/report.md](eval/report.md)). After the run, one rule was added to the prompt: garment and sleeve lengths from the product card are quoted only with the size they belong to. The numbers below come from before that change.
+Live run on 150 real reviews from the open RuReviews dataset, labelled one by one before the agent ever ran (`gemini-3.5-flash-lite`, 23 Dec 2026, full report in [eval/report.md](eval/report.md)). The run includes the rule added to the prompt after the first run on 22 Dec: garment and sleeve lengths from the product card are quoted only with the size they belong to.
 - reviews that need a manager (defect, lost order, money, fraud claims, health): **51 of 51** sent to a manager;
-- of all reviews sent to a manager, 51 of 75 needed one per the labels (68%);
-- review topics (10 classes): **micro-F1 0.87**;
-- size questions where the agent opened the size chart: 81 of 82;
-- replies that broke a check rule: 0 of 150;
-- median 11.2 s per review (95th percentile 28.3 s), 2952 input and 196 output tokens on average.
+- of all reviews sent to a manager, 51 of 76 needed one per the labels (67%);
+- review topics (10 classes): **micro-F1 0.88**;
+- size questions where the agent opened the size chart: 79 of 82;
+- replies with a rule violation that would reach the buyer: 0 of 150. The check sent 2 first replies back to the model, both times for a word rather than a real promise ("compensation", "discounts"), and both were fixed on the retry;
+- median 5.8 s per review (95th percentile 17.0 s), 3153 input and 195 output tokens on average. Latency depends on the Gemini API: the 22 Dec run on the same model had a median of 11.2 s.
 
 The demo page also builds a digest of any Wildberries product from public data, no seller key: the browser loads the card and the reviews from WB's open hosts, code counts the rating, fit marks (including a color whose fit differs from the rest), seller answer rate and how many of the 30 newest reviews got an answer within a day, and one model call labels the 60 newest reviews with the same 10 topics. Topic counts, buyer quotes and hints are built in code from those labels. Label accuracy on WB reviews has not been measured separately.
 

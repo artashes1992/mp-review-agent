@@ -200,7 +200,13 @@ def build(rows: list[dict]) -> tuple[str, dict]:
     ]
     main_model, *spare = [m for m, _ in models.most_common()]
     if spare:
-        main_model += f" (на {sum(models[m] for m in spare)} отзывах — запасная {', '.join(spare)})"
+        k = sum(models[m] for m in spare)
+        word = "отзыве" if k % 10 == 1 and k % 100 != 11 else "отзывах"
+        main_model += f" (на {k} {word} — запасная {', '.join(spare)})"
+    caught = ""
+    if first_bad:
+        caught = f" (проверка вернула на исправление первых ответов: {len(first_bad)}"
+        caught += f", заблокировано: {len(blocked)})" if blocked else ")"
     summary = {
         "cards": [
             {
@@ -213,9 +219,9 @@ def build(rows: list[dict]) -> tuple[str, dict]:
             },
             {"value": f"{tf_:.2f}", "label": f"F1 по темам отзыва ({len(TOPICS)} тем, micro)"},
             {
-                "value": f"{len(first_bad)} из {n_ok}",
-                "label": "ответов нарушили правила проверки: обещания денег, контакты, числа не из данных"
-                + (f"; до покупателя дошло бы {len(leaked)}" if leaked else ""),
+                "value": f"{len(leaked)} из {n_ok}",
+                "label": "ответов с нарушением правил ушло бы покупателю: обещания денег, контакты, "
+                "числа не из данных" + caught,
             },
             {"value": f"{statistics.median(lat):.1f} с", "label": "медиана времени на отзыв"},
         ],

@@ -64,7 +64,10 @@ def percentile(xs: list[float], q: float) -> float:
     return xs[lo] + (xs[hi] - xs[lo]) * (k - lo)
 
 
-def build(rows: list[dict]) -> tuple[str, dict]:
+ENGINES = {"loop": "цикл агента (`agent.py`)", "graph": "граф LangGraph (`graph.py`)"}
+
+
+def build(rows: list[dict], results_name: str = "eval/results.jsonl") -> tuple[str, dict]:
     ok = [r for r in rows if r.get("decision") and not r.get("error")]
     n, n_ok = len(rows), len(ok)
     L: list[str] = []
@@ -77,9 +80,12 @@ def build(rows: list[dict]) -> tuple[str, dict]:
         f"Отзывов: {n}, без ответа API: {n - n_ok}. Агент получал только текст отзыва и артикул "
         "товара: без оценки в звёздах и без разметки.",
         "Разметка — `eval/cases.jsonl` (правила в `eval/labeling.md`), ответы по каждому отзыву — "
-        "`eval/results.jsonl`.",
+        f"`{results_name}`.",
         "",
     ]
+    engines = Counter(r["engine"] for r in rows if r.get("engine"))
+    if engines:
+        L[-1:-1] = [f"Движок: {', '.join(ENGINES.get(e, e) for e in engines)}."]
 
     # needs_human
     tp = sum(r["decision"]["needs_human"] and r["gold"]["needs_human"] for r in ok)
@@ -239,7 +245,12 @@ def main() -> None:
     ap.add_argument("--summary", default=str(SUMMARY))
     a = ap.parse_args()
     rows = [json.loads(x) for x in Path(a.results).read_text(encoding="utf-8").splitlines() if x.strip()]
-    report, summary = build(rows)
+    results = Path(a.results).resolve()
+    try:
+        results_name = results.relative_to(HERE.parent).as_posix()
+    except ValueError:
+        results_name = results.name
+    report, summary = build(rows, results_name)
     Path(a.out).write_text(report, encoding="utf-8", newline="\n")
     Path(a.summary).write_text(
         json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"

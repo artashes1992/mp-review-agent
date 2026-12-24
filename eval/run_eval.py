@@ -3,12 +3,15 @@
     python eval/run_eval.py                       # all 150, results in eval/results.jsonl
     python eval/run_eval.py --limit 10 --out eval/runs/try.jsonl
     python eval/run_eval.py --resume              # skip reviews that already have a result
+    python eval/run_eval.py --engine graph        # the LangGraph engine instead of the loop
+    LLM_PROVIDER=openai python eval/run_eval.py --interval 0 --out eval/runs/local.jsonl   # Ollama
 
 The agent gets only the review text and the article number: no star rating, no labels.
 Calls are spaced out (--interval) to stay inside the free Gemini quota.
 """
 
 import argparse
+import dataclasses
 import json
 import sys
 import time
@@ -16,7 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from mp_review_agent import config
-from mp_review_agent.agent import Review, ReviewAgent
+from mp_review_agent.agent import Review
 
 HERE = Path(__file__).parent
 
@@ -49,6 +52,7 @@ def main() -> None:
     ap.add_argument("--ids", default="", help="c001,c017")
     ap.add_argument("--interval", type=float, default=4.0, help="seconds between model calls")
     ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--engine", choices=["loop", "graph"], help="default: AGENT_ENGINE or loop")
     a = ap.parse_args()
 
     cases = read_jsonl(Path(a.cases))
@@ -69,10 +73,13 @@ def main() -> None:
         out.unlink()
 
     s = config.load()
+    if a.engine:
+        s = dataclasses.replace(s, engine=a.engine)
     paced = Paced(config.make_llm(s), a.interval)
-    agent = ReviewAgent(paced)
+    agent = config.make_agent(s, llm=paced)
     todo = [c for c in cases if c["id"] not in done]
-    print(f"модель {s.gemini_model}, запасные {s.fallback_models}, случаев {len(todo)}", flush=True)
+    spare = f", запасные {s.fallback_models}" if s.llm_provider == "gemini" else ""
+    print(f"движок {s.engine}, модель {config.model_name(s)}{spare}, случаев {len(todo)}", flush=True)
     for i, c in enumerate(todo, 1):
         paced.slept = 0.0
         res = agent.run(Review(text=c["text"], nm_id=c["nm_id"], id=c["id"]))
@@ -80,6 +87,7 @@ def main() -> None:
         row = {
             "id": c["id"],
             "ran_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "engine": s.engine,
             "gold": {k: c[k] for k in ("sentiment", "topics", "needs_human", "human_reason")},
             **res.as_dict(),
         }

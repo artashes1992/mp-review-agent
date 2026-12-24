@@ -11,7 +11,7 @@ import json
 import sys
 
 from . import config
-from .agent import Review, ReviewAgent
+from .agent import Review
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -46,7 +46,7 @@ def main(argv: list[str] | None = None) -> int:
     settings = config.load()
     if a.cmd == "wb":
         return wb_digest(a, settings, ap)
-    agent = ReviewAgent(config.make_llm(settings))
+    agent = config.make_agent(settings)
     if a.cmd == "review":
         res = agent.run(Review(text=a.text, nm_id=a.nm, rating=a.rating))
         if a.json:
@@ -92,7 +92,7 @@ def wb_digest(a: argparse.Namespace, settings: config.Settings, ap: argparse.Arg
     except wb_public.WbError as e:
         print("Ошибка:", e)
         return 1
-    llm = config.make_llm(settings) if settings.gemini_api_key else None
+    llm = config.make_llm(settings) if config.llm_configured(settings) else None
     res = digest.build(card, fb, llm, limit=a.limit)
     if a.json:
         print(json.dumps(res, ensure_ascii=False, indent=2))

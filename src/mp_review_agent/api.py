@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field, field_validator
 
 from . import __version__, catalog, config, digest, wb_public
-from .agent import Llm, Review, ReviewAgent
+from .agent import Llm, Review
 
 settings = config.load()
 app = FastAPI(
@@ -101,15 +101,16 @@ class WbDigestIn(BaseModel):
         return v
 
 
-def get_agent() -> ReviewAgent:
-    if not settings.gemini_api_key:
+def get_agent() -> Any:
+    """ReviewAgent or GraphAgent (AGENT_ENGINE): both take a Review and return an AgentResult."""
+    if not config.llm_configured(settings):
         raise HTTPException(503, "Модель не настроена: нет GEMINI_API_KEY")
-    return ReviewAgent(config.make_llm(settings))
+    return config.make_agent(settings)
 
 
 def get_digest_llm() -> Llm | None:
     """Without a key the digest still returns the plain numbers, only the topic labels are missing."""
-    return config.make_llm(settings) if settings.gemini_api_key else None
+    return config.make_llm(settings) if config.llm_configured(settings) else None
 
 
 # Vercel sets x-real-ip to the caller's address itself. Without such a proxy in front anyone can send that
@@ -133,8 +134,9 @@ def health() -> dict[str, Any]:
     return {
         "status": "ok",
         "version": __version__,
-        "model": settings.gemini_model,
-        "llm_configured": bool(settings.gemini_api_key),
+        "model": config.model_name(settings),
+        "engine": settings.engine,
+        "llm_configured": config.llm_configured(settings),
     }
 
 
@@ -165,9 +167,7 @@ def eval_summary() -> dict[str, Any]:
 
 
 @app.post("/api/review")
-def review(
-    body: ReviewIn, request: Request, agent: Annotated[ReviewAgent, Depends(get_agent)]
-) -> dict[str, Any]:
+def review(body: ReviewIn, request: Request, agent: Annotated[Any, Depends(get_agent)]) -> dict[str, Any]:
     if not limiter.allow(client_ip(request)):
         raise HTTPException(429, "Слишком много запросов. Попробуйте через минуту.")
     card = body.card if body.card and body.card.get("nm_id") == body.nm_id else None

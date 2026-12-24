@@ -14,7 +14,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,graph]"
       - run: ruff check .
       - run: ruff format --check .
       - name: Tests (a scripted model and mocked marketplace APIs, no keys needed)
@@ -24,6 +24,10 @@ jobs:
           python eval/report.py --out "$RUNNER_TEMP/report.md" --summary "$RUNNER_TEMP/eval_summary.json"
           diff eval/report.md "$RUNNER_TEMP/report.md"
           diff src/mp_review_agent/data/eval_summary.json "$RUNNER_TEMP/eval_summary.json"
+          for e in loop graph; do
+            python eval/report.py --results eval/results_qwen9b_$e.jsonl --out "$RUNNER_TEMP/q_$e.md" --summary "$RUNNER_TEMP/q_$e.json"
+            diff eval/report_qwen9b_$e.md "$RUNNER_TEMP/q_$e.md"
+          done
 
   docker:
     runs-on: ubuntu-latest

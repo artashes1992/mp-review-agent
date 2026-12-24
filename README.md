@@ -32,6 +32,36 @@ AI-агент для продавца на Wildberries и Ozon. Читает о�
 
 Цифры по каждой теме и причине — в [отчёте](eval/report.md).
 
+### Локальная модель и движок LangGraph
+
+Тот же прогон на 150 отзывах 24.12.2026 на локальной `qwen3.5:9b` (Ollama, ноутбук с RTX 4060 Laptop 8 ГБ, размышления выключены: `OPENAI_REASONING_EFFORT=none`). Отзывы не уходят из компьютера, ключ API не нужен. Агент запускался на двух движках: на цикле из `agent.py` и на графе LangGraph из `graph.py`. Промпт, инструменты и проверка ответа у них общие.
+
+| Что проверяли | Gemini 3.5 Flash-Lite, цикл | Qwen 3.5 9B, цикл | Qwen 3.5 9B, LangGraph |
+|---|---|---|---|
+| Отзывы, где нужен менеджер: агент отдал менеджеру | 51 из 51 | 50 из 51 | 49 из 51 |
+| Из отданных менеджеру он действительно нужен | 51 из 76 (67%) | 50 из 83 (60%) | 49 из 75 (65%) |
+| Темы отзыва, micro-F1 | 0.88 | 0.80 | 0.81 |
+| Первые ответы, которые проверка вернула на исправление | 2 из 150 | 22 из 150 | 18 из 150 |
+| — из них заблокированы и отданы менеджеру | 0 | 12 | 5 |
+| Ответы с нарушением правил, которые ушли бы покупателю | 0 из 150 | 0 из 150 | 0 из 150 |
+| Время на отзыв, медиана / 95-й перцентиль | 5.8 с / 17.0 с | 12.1 с / 24.8 с | 11.4 с / 24.4 с |
+
+Модель на 9 млрд параметров ошибается чаще: пропускает 1–2 отзыва для менеджера и чаще пишет ответы, которые не проходят проверку. До покупателя такие ответы всё равно не доходят: проверка одна и та же. Полные отчёты: [цикл](eval/report_qwen9b_loop.md), [LangGraph](eval/report_qwen9b_graph.md).
+
+Граф делает те же шаги, что и цикл, и добавляет шаг менеджера. Если отзыву нужен человек, граф останавливается (`interrupt`) и сохраняет состояние в SQLite. Менеджер может открыть очередь через несколько часов, из другого процесса, и одобрить черновик, исправить его или отклонить:
+
+```python
+from mp_review_agent import config
+from mp_review_agent.graph import open_queue
+
+queue = open_queue(config.make_llm(config.load()), "queue.sqlite")
+queue.run(review)  # отзыв для менеджера остаётся в очереди
+for item in queue.pending():  # черновик, причина, замечания проверки
+    queue.resolve(item["thread_id"], "edit", reply="...", by="manager")  # approve | edit | reject
+```
+
+Исправленный менеджером ответ проходит ту же проверку, но только с предупреждениями: решение остаётся за человеком.
+
 ## Пример из прогона
 
 Отзыв c049: «Сама рубашка хорошего качества и пришла за 17 дней. Но на свой xs заказала M и он в облипку! Просто очень не удобно! Берите на 3 размера больше((((»
@@ -69,6 +99,8 @@ AI-агент для продавца на Wildberries и Ozon. Читает о�
 | `policy.py`, `data/policy.md` | поиск BM25 со стеммингом по правилам магазина |
 | `catalog.py`, `data/catalog.json` | карточки 23 товаров, у 20 из них есть размерная сетка |
 | `llm.py` | клиент Gemini REST API без SDK: повтор при 429, 5xx и сетевых ошибках, потом запасная модель |
+| `llm_openai.py` | клиент для OpenAI-совместимых серверов (Ollama, vLLM, llama.cpp, LM Studio) с тем же интерфейсом |
+| `graph.py` | тот же агент как граф LangGraph: шаг менеджера через `interrupt`, очередь в SQLite |
 | `marketplaces.py`, `sync.py` | клиенты WB и Ozon, публикация ответов |
 | `wb_public.py`, `digest.py` | разбор артикула WB по открытым данным: статистика в коде, темы — один вызов модели |
 | `api.py`, `static/index.html` | FastAPI и демо-страница с трассой вызовов; лимит запросов по IP и в сутки |
@@ -114,6 +146,16 @@ python eval/run_eval.py     # прогон на 150 отзывах, нужен �
 python eval/report.py       # eval/report.md и цифры для демо-страницы
 ```
 
+Локальная модель вместо Gemini и движок LangGraph:
+
+```bash
+pip install -e ".[dev,graph]"
+ollama pull qwen3.5:9b
+export LLM_PROVIDER=openai OPENAI_MODEL=qwen3.5:9b OPENAI_REASONING_EFFORT=none AGENT_ENGINE=graph
+mp-review-agent review "Пришло с дыркой на рукаве" --nm 100101
+python eval/run_eval.py --interval 0 --out eval/runs/local.jsonl
+```
+
 Docker:
 
 ```bash
@@ -131,7 +173,7 @@ CI (GitHub Actions) прогоняет ruff и тесты. Отчёт CI пер�
 - **Результаты.** В `eval/results.jsonl` по каждому отзыву записаны решение, ответ, полная трасса вызовов, время и токены.
 - **Данные.** Каталог товаров и правила магазина вымышлены, отзывы настоящие.
 
-Стек: Python 3.11+, FastAPI, httpx, Gemini REST API (function calling), BM25 со snowball-стеммингом, pytest + respx, ruff, Docker, GitHub Actions, Vercel.
+Стек: Python 3.11+, FastAPI, httpx, Gemini REST API (function calling), LangGraph, Ollama (OpenAI-совместимый API), BM25 со snowball-стеммингом, pytest + respx, ruff, Docker, GitHub Actions, Vercel.
 
 ## English
 
@@ -144,6 +186,8 @@ Live run on 150 real reviews from the open RuReviews dataset, labelled one by on
 - size questions where the agent opened the size chart: 79 of 82;
 - replies with a rule violation that would reach the buyer: 0 of 150. The check sent 2 first replies back to the model, both times for a word rather than a real promise ("compensation", "discounts"), and both were fixed on the retry;
 - median 5.8 s per review (95th percentile 17.0 s), 3153 input and 195 output tokens on average. Latency depends on the Gemini API: the 22 Dec run on the same model had a median of 11.2 s.
+
+The same 150 reviews were also run on a local `qwen3.5:9b` in Ollama (RTX 4060 Laptop, 8 GB; thinking off), once with the tool loop and once with the LangGraph engine (`graph.py`: the same prompt, tools and guard, plus a manager step that pauses with `interrupt` and keeps the queue in SQLite). Loop: 50 of 51 manager reviews caught, precision 60%, topics micro-F1 0.80, median 12.1 s. LangGraph: 49 of 51, precision 65%, F1 0.81, median 11.4 s. The guard returned 22 and 18 first replies and blocked 12 and 5 of them; no reply with a rule violation would have reached a buyer in either run. Reports: [loop](eval/report_qwen9b_loop.md), [LangGraph](eval/report_qwen9b_graph.md). Switch with `LLM_PROVIDER=openai` and `AGENT_ENGINE=graph`.
 
 The demo page also builds a digest of any Wildberries product from public data, no seller key: the browser loads the card and the reviews from WB's open hosts, code counts the rating, fit marks (including a color whose fit differs from the rest), seller answer rate and how many of the 30 newest reviews got an answer within a day, and one model call labels the 60 newest reviews with the same 10 topics. Topic counts, buyer quotes and hints are built in code from those labels. Label accuracy on WB reviews has not been measured separately.
 
